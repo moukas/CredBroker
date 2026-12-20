@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using CredentialBroker.Contracts;
 using static CredentialBroker.ApprovalUi.Icons;
 
@@ -13,6 +14,31 @@ internal static class Dashboard
         BrokerEnvironment.Prod => "Produkce", BrokerEnvironment.Dev => "Vývoj", BrokerEnvironment.LocalTest => "Lokální",
         _ => env.ToString() }}</span>";
     static string Hidden(string csrf) => $"<input type='hidden' name='csrf' value='{H(csrf)}'>";
+    static string KindOptions() => string.Join("", CredentialCatalog.Kinds.Select(k =>
+        $"<option value='{H(k.Kind)}' data-fields='{H(JsonSerializer.Serialize(k.Fields, new JsonSerializerOptions(JsonSerializerDefaults.Web)))}'>{H(k.Label)}</option>"));
+
+    static string CredentialFields()
+    {
+        var result = new StringBuilder();
+        foreach (var (kind, index) in CredentialCatalog.Kinds.Select((kind, index) => (kind, index)))
+        {
+            result.Append($"<fieldset class='credential-fields stack' data-kind='{H(kind.Kind)}'{(index == 0 ? "" : " hidden disabled")}><legend>{H(kind.Label)}</legend>");
+            foreach (var field in kind.Fields)
+            {
+                var name = H(field.Name);
+                var binary = field.Name.EndsWith("Base64", StringComparison.OrdinalIgnoreCase);
+                var label = H(field.Label) + (field.Optional ? " (volitelné)" : "");
+                var input = field.Multiline
+                    ? $"<textarea name='field.{name}' rows='4' autocomplete='off' spellcheck='false'></textarea>"
+                    : $"<input name='field.{name}' type='{(field.Name is "username" or "clientId" ? "text" : "password")}' autocomplete='new-password' spellcheck='false'>";
+                result.Append($"<label>{label}{input}</label>");
+                if (field.Multiline || binary)
+                    result.Append($"<label class='file-label'>Načíst {H(field.Label)} ze souboru<input type='file' name='file.{name}'><small>{(binary ? "Binární soubor se převede na Base64." : "Textový soubor v UTF-8.")} Použijte text nebo soubor.</small></label>");
+            }
+            result.Append("</fieldset>");
+        }
+        return result.ToString();
+    }
     static string Empty(string title, string hint, string icon = "inbox") =>
         $"<div class='empty'><span>{Icon(icon)}</span><h3>{H(title)}</h3><p>{H(hint)}</p></div>";
     static string Head(string title) => $"""
@@ -134,7 +160,7 @@ internal static class Dashboard
                     <div class="entry"><div class="line"><h3>{H(p.DisplayName)}</h3>{Env(p.Environment)}</div>
                     <p>{H(p.Endpoint)} · {H(p.CredentialKind)} · {(p.ApprovalMode == ApprovalMode.Auto ? "Automaticky" : "Ruční schválení")}</p>
                     <code>{H(p.Id)}</code><p>{H(string.Join(", ",p.AllowedOperations.Concat(p.Permissions ?? [])))}</p>
-                    <small>{(p.ProcessExecutionImplemented ? "Proces dostupný" : "Proces není dostupný na této platformě")} {H(p.ScriptMode ?? p.EnvironmentVariable)}</small>
+                    <small>{(p.ProcessExecutionImplemented ? "Proces dostupný" : "Proces není dostupný na této platformě")} {H(p.CredentialFields is { } fields ? string.Join(", ", fields.Select(f => f.EnvironmentVariable)) : p.ScriptMode ?? p.EnvironmentVariable)}</small>
                     <button class="editProfile" data-resource="{H(p.Id)}">Upravit profil</button></div>
                     """);
             body.Append("</article>");
@@ -207,6 +233,8 @@ internal static class Dashboard
             <dt>Operace</dt><dd><code>{H(string.Join(", ", r.Operations))}</code></dd>
             <dt>Oprávnění profilu</dt><dd>{H(r.Permissions?.Length > 0 ? string.Join(", ", r.Permissions) : "Neuvedeno")}</dd>
             <dt>Předání</dt><dd>{H(r.ScriptMode != null ? "PowerShell · " + r.ScriptMode : r.Delivery == DeliveryMode.ProcessEnv ? "Proměnná procesu" : r.Delivery.ToString())}</dd>
+            <dt>Typ údaje</dt><dd>{H(r.CredentialKind)}</dd>
+            <dt>Proměnné prostředí</dt><dd>{H(string.Join(", ", r.EnvironmentVariables ?? []))}</dd>
             <dt>Spouštěný program</dt><dd>{H(r.Workload ?? "Není k dispozici")}</dd>
             </dl>
             <div class="reason"><small>Důvod uvedený agentem · neověřeno</small>{H(string.IsNullOrWhiteSpace(r.Reason) ? "Bez uvedení důvodu" : r.Reason)}</div>
@@ -239,6 +267,13 @@ internal static class Dashboard
                 <label>Maximální platnost v sekundách<input name="ttl" type="number" min="1" max="86400" placeholder="Podle prostředí"></label>
                 <label>Povolení klienti<input name="clients" placeholder="ID oddělená čárkou"><small>Prázdný seznam povolí všechny spárované klienty.</small></label>
                 <label>Deklarovaná oprávnění<input name="scopes" placeholder="např. repo.read, issues.read"><small>Skutečná oprávnění měňte u poskytovatele tokenu.</small></label>
+                <label>Způsob předání<select name="bindingMode"><option value="legacy">Původní odkazy na proměnné</option><option value="typed">Typovaný údaj</option></select></label>
+                <div id="typedProfile" class="stack" hidden>
+                <label>Typ údaje<select name="credentialKind">{KindOptions()}</select></label>
+                <label>Odkaz v trezoru<input name="credentialReference" placeholder="např. demo/prod/read/account"></label>
+                <div><small>Předané proměnné prostředí</small><ul id="fieldMapping"></ul></div>
+                <small>Použití typovaného údaje nahradí původní statické a dynamické vazby profilu.</small>
+                </div>
                 <div id="bindings" class="stack"></div>
                 <label><input type="checkbox" name="manual">Vyžadovat ruční schválení</label>
                 <button class="secondary">Připravit změny</button></form>
@@ -254,12 +289,22 @@ internal static class Dashboard
         return $"""
             <section id="vault" class="view" hidden><article class="panel editor"><h2>{Icon("vault")}Přidat nebo nahradit údaj</h2>
             <p>Uloženou hodnotu nelze znovu zobrazit. Výměna zruší související přístupy a zastaví procesy. Původní token odvolejte také u poskytovatele.</p>
+            <form id="credentialForm" class="stack" autocomplete="off" method="post" enctype="multipart/form-data" action="/manage/credential">{Hidden(csrf)}
+            <label>Odkaz v trezoru<input name="id" required placeholder="např. demo/prod/read/account"></label>
+            <label>Projekt vlastníka<input name="owner" required maxlength="80" pattern="[A-Za-z0-9._\-]+" placeholder="např. demo"></label>
+            <label>Typ údaje<select name="kind">{KindOptions()}</select></label>
+            {CredentialFields()}
+            <small>Celkový limit hodnot je 24 KiB v UTF-8 včetně Base64.</small>
+            <label>Platnost v sekundách (volitelná)<input name="ttl" type="number" min="60" max="2592000" step="1"></label>
+            <label><input type="checkbox" required name="confirm" value="yes">Potvrzuji uložení a případné nahrazení údaje</label>
+            <button class="primary">Uložit typovaný údaj</button></form>
+            <details class="legacy-secret"><summary>Původní zápis jedné tajné hodnoty</summary>
             <form class="stack" autocomplete="off" method="post" action="/manage/secret">{Hidden(csrf)}
             <label>Odkaz v trezoru<input name="id" required placeholder="např. demo/prod/read/token"></label>
             <label>Projekt vlastníka<input name="owner" required maxlength="80" pattern="[A-Za-z0-9._\-]+" placeholder="např. demo"></label>
             <label>Nová tajná hodnota<input name="value" required type="password" autocomplete="new-password"></label>
             <label><input type="checkbox" required name="confirm" value="yes">Potvrzuji uložení a případné nahrazení hodnoty</label>
-            <button class="primary">Uložit do trezoru</button></form></article></section>
+            <button class="primary">Uložit do trezoru</button></form></details></article></section>
             <section id="settings" class="view" hidden><article class="panel editor"><h2>{Icon("settings")}Registr profilů</h2>
             {registry}</article><article class="panel editor"><h2>Bezpečnost místní správy</h2>
             <p>Rozhraní je určeno pro důvěryhodný uživatelský účet. Kdo ovládá tento prohlížeč, může schvalovat přístupy. Pro citlivou produkci použijte oddělené schvalování.</p></article></section>

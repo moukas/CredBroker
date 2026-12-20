@@ -1,5 +1,6 @@
 """Use a fresh browser profile against the disposable e2e.ps1 instance only."""
 import os
+import json
 import re
 import sys
 
@@ -85,13 +86,64 @@ def main(url, action, identifier):
             page.locator(".request").first.click()
             expect(page.locator(".detail:visible")).to_have_count(1)
             page.locator("#menu").click()
+            page.locator('a[href="#vault"]').first.click()
+            credential = page.locator("#credentialForm")
+            selector = credential.locator('[name="kind"]')
+            expect(selector.locator("option")).to_have_count(11)
+            for option in selector.locator("option").all():
+                kind = option.get_attribute("value")
+                selector.select_option(kind)
+                active = credential.locator(".credential-fields:visible")
+                expect(active).to_have_count(1)
+                expect(active).to_have_attribute("data-kind", kind)
+                for field in json.loads(option.get_attribute("data-fields")):
+                    expect(active.locator(f'[name="field.{field["name"]}"]')).to_be_enabled()
+            selector.select_option("ServiceAccountJson")
+            credential.locator('[name="id"]').fill("demo/sandbox/json")
+            credential.locator('[name="owner"]').fill("demo")
+            upload = credential.locator('[name="file.json"]')
+            upload.set_input_files(dict(name="account.json", mimeType="application/json",
+                                        buffer=b'{"type":"service_account","client_id":"synthetic-browser-json"}'))
+            credential.locator('[name="confirm"]').check()
+            with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/manage/credential")) as uploaded:
+                credential.get_by_role("button", name="Uložit typovaný údaj").click()
+            assert uploaded.value.status == 204
+            expect(upload).to_have_value("")
+            expect(credential.locator('[name="id"]')).to_have_value("")
+            assert "synthetic-browser-json" not in page.content()
+            credential.locator('[name="id"]').fill("demo/sandbox/account")
+            credential.locator('[name="owner"]').fill("demo")
+            credential.locator('[name="kind"]').select_option("UsernamePassword")
+            fields = credential.locator('.credential-fields[data-kind="UsernamePassword"]')
+            fields.locator('[name="field.username"]').fill("synthetic-browser-user")
+            fields.locator('[name="field.password"]').fill("synthetic-browser-password")
+            credential.locator('[name="confirm"]').check()
+            with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/manage/credential")) as imported:
+                credential.get_by_role("button", name="Uložit typovaný údaj").click()
+            assert imported.value.status == 204
+            expect(page.locator("#feedback")).to_contain_text("Údaj uložen")
+            expect(fields.locator('[name="field.password"]')).to_have_value("")
+            assert "synthetic-browser-password" not in page.content()
+            assert "synthetic-browser-user" not in page.content()
+            page.locator("#menu").click()
             page.locator('a[href="#profiles"]').first.click()
             page.locator(".editProfile").first.click()
             expect(page.locator("#resource")).to_have_value("sandbox/read")
             page.locator('#profileEditor input[name="display"]').fill("Testovací název")
+            page.locator('#profileEditor select[name="bindingMode"]').select_option("typed")
+            page.locator('#profileEditor select[name="credentialKind"]').select_option("UsernamePassword")
+            page.locator('#profileEditor input[name="credentialReference"]').fill("demo/sandbox/account")
+            expect(page.locator("#fieldMapping")).to_contain_text("CB_USERNAME")
+            expect(page.locator("#fieldMapping")).to_contain_text("CB_PASSWORD")
             page.locator("#profileEditor button").click()
             expect(page.locator("#changes")).to_contain_text("sandbox/read")
-            assert "Testovací název" in page.locator("textarea").input_value()
+            profiles = json.loads(page.locator('textarea[name="json"]').input_value())
+            profile = next(p for p in profiles if p["id"] == "sandbox/read")
+            assert profile["displayName"] == "Testovací název"
+            assert profile["credentialKind"] == "UsernamePassword"
+            assert profile["processProfile"]["credentialReference"] == "demo/sandbox/account"
+            assert not profile["processProfile"].get("staticSecretBindings")
+            assert not profile["processProfile"].get("allowedDynamicEnvironmentVariables")
         assert not errors, errors
         browser.close()
         print(f"PASS browser {action} at mobile and desktop widths")

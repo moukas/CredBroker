@@ -280,6 +280,9 @@ try {
     $editedProfiles = $originalJson | ConvertFrom-Json
     $unsafeName = '<script>alert("e2e")</script>'
     ($editedProfiles | Where-Object id -eq 'prod/read').displayName = $unsafeName
+    . (Join-Path $PSScriptRoot 'typed-e2e.ps1')
+    $fixtures = New-TypedFixture
+    $editedProfiles += @(New-TypedProfiles)
     $editedJson = ConvertTo-Json -InputObject @($editedProfiles) -Depth 20
     $settingsBody = @{ csrf = $csrf; id = $revision; confirm = 'yes'; json = $editedJson }
     Assert-E2EPost '/manage/settings' (Copy-E2EBody $settingsBody @{ confirm = '' }) 400 @{ Origin = $uiUrl }
@@ -287,6 +290,7 @@ try {
     Assert-E2E ([IO.File]::ReadAllText($registryPath) -ceq $originalJson) 'Rejected settings changed the registry.'
     Assert-E2E ((Invoke-E2EMcp $mcpB 'access_status' @{ id = $other.requestId }).state -eq 'Pending') 'Rejected settings cancelled a request.'
     $null = Invoke-WebRequest "$uiUrl/manage/settings" -Method Post -WebSession $uiSession -Headers @{ Origin = $uiUrl } -Body $settingsBody
+    Import-TypedFixture
     $updated = @(Invoke-E2EMcp $mcpA 'profiles_list')
     Assert-E2E ([bool]($updated | Where-Object { $_.id -eq 'prod/read' -and $_.displayName -eq $unsafeName })) 'Registry edit was not reflected in discovery.'
     $dashboard = Invoke-WebRequest "$uiUrl/" -WebSession $uiSession
@@ -316,6 +320,7 @@ try {
     $newBinding = Invoke-E2ECli @('client','bind','e2e-agent','conversation-a')
     $fresh = Start-E2EProcess 'CredentialBroker.Mcp' $newBinding.clientToken
     $newSession = Invoke-E2EMcp $fresh 'session_open' @{ project = 'demo'; conversation_id = 'conversation-a' }
+    Test-TypedFixture
     $requestArgs.session_id = $newSession.sessionId
     $newRequest = Invoke-E2EMcp $fresh 'access_request' $requestArgs
     Assert-E2E ($newRequest.state -eq 'Pending') 'Restart retained reusable consent.'

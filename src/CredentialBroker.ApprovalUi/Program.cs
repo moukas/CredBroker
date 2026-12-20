@@ -3,8 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using CredentialBroker.Contracts;
 using CredentialBroker.Transport;
+using Microsoft.AspNetCore.Http.Features;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<FormOptions>(options => options.MemoryBufferThreshold = 128 * 1024);
 var port = int.TryParse(Environment.GetEnvironmentVariable("CB_UI_PORT"), out var configuredPort) ? configuredPort : 17643;
 var originUrl = $"http://127.0.0.1:{port}";
 builder.WebHost.UseUrls(originUrl);
@@ -107,6 +109,61 @@ app.MapPost("/deny/{requestId}", async (string requestId, HttpRequest request) =
 
 app.MapGet("/api/pending", async () =>
     Results.Ok(await admin.CallAsync<List<PendingRequestView>>("admin.requests.pending")));
+
+app.MapPost("/manage/credential", async (HttpRequest request, CancellationToken ct) =>
+{
+    // Bound multipart uploads before reading the form. Values are never returned to the browser.
+    if (request.ContentLength is > 128 * 1024) return Results.BadRequest("Soubor je příliš velký.");
+    var sizeLimit = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+    if (sizeLimit is { IsReadOnly: false }) sizeLimit.MaxRequestBodySize = 128 * 1024;
+    var form = await request.ReadFormAsync(ct);
+    if (!IsValidApprovalPost(request, form["csrf"], csrfToken)) return Results.StatusCode(403);
+    if (form["confirm"] != "yes") return Results.BadRequest("Potvrďte změnu.");
+    var kind = form["kind"].ToString();
+    var spec = CredentialCatalog.Kinds.FirstOrDefault(k => k.Kind == kind);
+    var reference = form["id"].ToString().Trim();
+    var owner = form["owner"].ToString().Trim();
+    if (spec is null || string.IsNullOrWhiteSpace(reference) || string.IsNullOrWhiteSpace(owner))
+        return Results.BadRequest("Vyplňte druh údaje, odkaz a projekt.");
+    int? ttl = null;
+    var ttlText = form["ttl"].ToString();
+    if (ttlText.Length > 0)
+    {
+        if (!int.TryParse(ttlText, out var seconds) || seconds is < 60 or > 2592000)
+            return Results.BadRequest("Platnost musí být 60 až 2592000 sekund.");
+        ttl = seconds;
+    }
+    var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+    var totalBytes = 0;
+    foreach (var field in spec.Fields)
+    {
+        var value = form["field." + field.Name].ToString();
+        var file = form.Files.GetFile("file." + field.Name);
+        if (file is not null && file.Length > 0)
+        {
+            if (value.Length > 0 || file.Length > 24576)
+                return Results.BadRequest("Použijte pro každou hodnotu text nebo soubor do 24 KiB.");
+            using var buffer = new MemoryStream();
+            await file.CopyToAsync(buffer, ct);
+            var bytes = buffer.ToArray();
+            try
+            {
+                var start = bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
+                value = field.Name.EndsWith("Base64", StringComparison.OrdinalIgnoreCase)
+                    ? Convert.ToBase64String(bytes) : new UTF8Encoding(false, true).GetString(bytes, start, bytes.Length - start);
+            }
+            catch (DecoderFallbackException) { return Results.BadRequest("Textový soubor musí být v UTF-8."); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
+        }
+        totalBytes += Encoding.UTF8.GetByteCount(value);
+        if (totalBytes > 24576 || (!field.Optional && string.IsNullOrWhiteSpace(value)))
+            return Results.BadRequest("Vyplňte povinné hodnoty do celkového limitu 24 KiB.");
+        if (value.Length > 0) fields.Add(field.Name, value);
+    }
+    await admin.CallAsync<SimpleStatusOutput>("admin.credential.put",
+        new CredentialPutInput(reference, kind, fields, owner, ttl), cancellationToken: ct);
+    return Done(request);
+});
 
 app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
 {

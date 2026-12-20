@@ -150,6 +150,52 @@
   }
   $("#refresh").onclick = () => update(true);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+  function initCredentialForm() {
+    const form = $("#credentialForm");
+    if (!form) return;
+    const kind = form.elements.kind;
+    function selectKind() {
+      for (const group of all(".credential-fields", form)) {
+        const active = group.dataset.kind === kind.value;
+        group.hidden = group.disabled = !active;
+        if (!active) for (const input of all("input,textarea", group)) input.value = "";
+      }
+    }
+    kind.addEventListener("change", selectKind);
+    form.addEventListener("reset", () => setTimeout(selectKind, 0));
+    form.addEventListener("submit", e => {
+      const fields = JSON.parse(kind.selectedOptions[0].dataset.fields);
+      const group = all(".credential-fields", form).find(g => g.dataset.kind === kind.value);
+      let total = 0;
+      for (const field of fields) {
+        const value = $('[name="field.' + field.name + '"]', group)?.value ?? "";
+        const file = $('[name="file.' + field.name + '"]', group)?.files?.[0];
+        total += file ? (field.name.endsWith("Base64") ? 4 * Math.ceil(file.size / 3) : file.size) : new TextEncoder().encode(value).length;
+        if ((file && (value.length > 0 || file.size > 24576)) ||
+            (!field.optional && !value.trim() && !file?.size) ||
+            total > 24576) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          notify("Vyplňte povinné hodnoty. Celkový limit včetně Base64 je 24 KiB.", true);
+          return;
+        }
+      }
+      if (kind.value === "ServiceAccountJson") {
+        const text = $('[name="field.json"]', group).value;
+        if (text) {
+          try {
+            const json = JSON.parse(text);
+            if (!json || Array.isArray(json) || typeof json !== "object" || !Object.keys(json).length) throw Error();
+          } catch {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            notify("JSON musí obsahovat neprázdný objekt.", true);
+          }
+        }
+      }
+    });
+    selectKind();
+  }
   document.addEventListener("submit", async e => {
     e.preventDefault();
     if (saving || e.target.id === "profileEditor") return;
@@ -173,7 +219,7 @@
       }
       if (path === "/manage/settings") { location.reload(); return; }
       const message = path.startsWith("/approve/") ? (data.get("reusable") ? "Přístup pro konverzaci povolen." : "Jednorázový přístup povolen.") :
-        path.startsWith("/deny/") ? "Žádost zamítnuta." : path.endsWith("secret") ? "Údaj uložen do trezoru." :
+        path.startsWith("/deny/") ? "Žádost zamítnuta." : (path.endsWith("secret") || path.endsWith("credential")) ? "Údaj uložen do trezoru." :
         path.endsWith("unpair") ? "Párování zrušeno." : "Přístup odvolán.";
       form.reset();
       notify(message);
@@ -181,6 +227,9 @@
     } catch { notify("Výsledek není potvrzený. Než akci zopakujete, zkontrolujte historii.",true); }
     finally {
       if (path.endsWith("secret")) form.elements.value.value = "";
+      if (path.endsWith("credential")) {
+        for (const input of all(".credential-fields input,.credential-fields textarea", form)) input.value = "";
+      }
       for (const item of controls) item.disabled = false;
       saving = false;
     }
@@ -189,7 +238,7 @@
     const form = $("#profileEditor");
     const selector = $("#resource");
     const raw = $('textarea[name=json]');
-    let dirty = false, previous;
+    let dirty = false, previous, currentProfile;
     const commit = $('form[action="/manage/settings"]');
     $("#profiles").addEventListener("click", open);
     function open(event) {
@@ -206,6 +255,48 @@
     if (!form) return;
     const field = name => form.elements.namedItem(name);
     const list = name => [...new Set(field(name).value.split(",").map(s => s.trim()).filter(Boolean))];
+    function mapping() {
+      const option = field("credentialKind").selectedOptions[0];
+      const fields = option ? JSON.parse(option.dataset.fields) : [];
+      $("#fieldMapping").replaceChildren(...fields.map(f => {
+        const item = document.createElement("li");
+        const variable = currentProfile?.processProfile?.scriptMode ? "CB_SCRIPT_" + f.name.toUpperCase() : f.environmentVariable;
+        item.textContent = f.label + " → " + variable + (f.optional ? " (volitelné)" : "");
+        return item;
+      }));
+    }
+    function bindingMode() {
+      const typed = field("bindingMode").value === "typed";
+      $("#typedProfile").hidden = !typed;
+      $("#bindings").hidden = typed;
+      field("credentialReference").required = typed;
+      const container = $("#bindings");
+      if (!typed && !container.children.length && currentProfile?.processProfile?.credentialReference) {
+        const fields = JSON.parse(field("credentialKind").selectedOptions[0].dataset.fields);
+        for (const f of fields) {
+          const key = currentProfile.processProfile.scriptMode ? "CB_SCRIPT_" + f.name.toUpperCase() : f.environmentVariable;
+          addBinding(container, key, "");
+        }
+      }
+      for (const input of all("[data-binding]", form)) input.disabled = typed;
+      mapping();
+    }
+    function addBinding(container, key, reference) {
+      const label = document.createElement("label");
+      label.textContent = "Odkaz v trezoru pro " + key;
+      const input = document.createElement("input");
+      input.dataset.binding = key;
+      input.value = reference;
+      input.required = true;
+      label.append(input);
+      container.append(label);
+    }
+    function constrainKinds(profile) {
+      const mode = profile.processProfile?.scriptMode;
+      const required = mode === "Token" ? "Token" : mode === "Credential" ? "UsernamePassword" : null;
+      for (const option of field("credentialKind").options) option.disabled = !!required && option.value !== required;
+      if (required) field("credentialKind").value = required;
+    }
     function populate(id) {
       const profiles = JSON.parse(raw.value);
       if (!Array.isArray(profiles)) throw Error();
@@ -215,6 +306,7 @@
       form.hidden = !profiles.length;
       if (!profile) return;
       previous = profile.id;
+      currentProfile = profile;
       field("display").value = profile.displayName;
       field("ttl").value = profile.maxTtlSeconds ?? "";
       field("clients").value = (profile.allowedClients ?? []).join(", ");
@@ -222,24 +314,26 @@
       const manual = field("manual");
       manual.disabled = !["LocalTest", "Dev"].includes(profile.environment) || !!profile.processProfile?.scriptMode;
       manual.checked = manual.disabled || profile.approvalMode !== "Auto";
+      const process = profile.processProfile;
+      field("bindingMode").options[1].disabled = !process;
+      field("bindingMode").value = process?.credentialReference ? "typed" : "legacy";
+      field("credentialKind").value = profile.credentialKind || "Token";
+      constrainKinds(profile);
+      field("credentialReference").value = process?.credentialReference ?? "";
       const container = $("#bindings");
       container.replaceChildren();
       for (const [key, reference] of Object.entries(profile.processProfile?.staticSecretBindings ?? {})) {
-        const label = document.createElement("label");
-        label.textContent = "Odkaz v trezoru pro " + key;
-        const input = document.createElement("input");
-        input.dataset.binding = key;
-        input.value = reference;
-        input.required = true;
-        label.append(input);
-        container.append(label);
+        addBinding(container, key, reference);
       }
+      bindingMode();
     }
     try { populate(); } catch { form.hidden = true; $("#advanced").open = true; }
     selector.onchange = () => {
       if (dirty) { selector.value = previous; notify("Nejprve připravte rozepsané změny.", true); return; }
       populate(selector.value);
     };
+    field("bindingMode").onchange = bindingMode;
+    field("credentialKind").onchange = mapping;
     form.oninput = e => {
       if (e.target === selector) return;
       dirty = true;
@@ -271,9 +365,23 @@
       if (field("ttl").value) profile.maxTtlSeconds = Number(field("ttl").value);
       else delete profile.maxTtlSeconds;
       profile.approvalMode = field("manual").checked ? "Manual" : "Auto";
-      for (const input of all("[data-binding]", form)) {
-        if (!input.value.trim()) { notify("Odkaz na údaj musí být vyplněný.",true); return; }
-        profile.processProfile.staticSecretBindings[input.dataset.binding] = input.value.trim();
+      if (field("bindingMode").value === "typed") {
+        if (!profile.processProfile || !field("credentialReference").value.trim()) {
+          notify("Vyplňte odkaz na typovaný údaj.", true); return;
+        }
+        profile.credentialKind = field("credentialKind").value;
+        profile.processProfile.credentialReference = field("credentialReference").value.trim();
+        delete profile.processProfile.staticSecretBindings;
+        delete profile.processProfile.allowedDynamicEnvironmentVariables;
+      } else {
+        if (profile.processProfile) {
+          delete profile.processProfile.credentialReference;
+          profile.processProfile.staticSecretBindings ??= {};
+        }
+        for (const input of all("[data-binding]", form)) {
+          if (!input.value.trim()) { notify("Odkaz na údaj musí být vyplněný.",true); return; }
+          profile.processProfile.staticSecretBindings[input.dataset.binding] = input.value.trim();
+        }
       }
       raw.value = JSON.stringify(profiles, null, 2);
       raw.readOnly = dirty = false;
@@ -283,6 +391,7 @@
       commit.scrollIntoView({block:"nearest"});
     };
   }
+  initCredentialForm();
   initProfiles();
   showPage();
   filter();

@@ -44,7 +44,12 @@ try:
                   detail="toolsAndAuthOnly")["data"]
     server, = [s for s in servers if s["name"] == "credbroker"]
     print("Discovered", len(server["tools"]), "tools", flush=True)
-    assert call("broker_help")
+    catalog = call("broker_help")["credentialKinds"]
+    assert {item["kind"] for item in catalog} == {
+        "Token", "Password", "UsernamePassword", "ApiKey", "ConnectionString",
+        "SshPrivateKey", "Pfx", "Pem", "OAuthClient", "OAuthTokens", "ServiceAccountJson",
+    }
+    assert all(field["environmentVariable"] for item in catalog for field in item["fields"])
     profile, = call("profiles_list")
     assert profile["id"] == "local/demo/env-check"
     session = call("session_open", project="demo", conversation_id=thread)
