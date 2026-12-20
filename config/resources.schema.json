@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/credential-broker/resources.schema.json",
+  "title": "Credential Broker resource registry",
+  "type": "array",
+  "items": { "$ref": "#/$defs/resource" },
+  "$defs": {
+    "launch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executable"],
+      "properties": {
+        "scriptSha256": { "type": ["string", "null"], "pattern": "^[a-fA-F0-9]{64}$" },
+        "executable": { "type": "string", "minLength": 1 },
+        "workingDirectory": { "type": ["string", "null"] },
+        "fixedArguments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        }
+      }
+    },
+    "processProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platforms"],
+      "properties": {
+        "scriptMode": { "enum": ["Token", "Credential", null] },
+        "platforms": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "windows": { "$ref": "#/$defs/launch" },
+            "linux": { "$ref": "#/$defs/launch" },
+            "macos": { "$ref": "#/$defs/launch" },
+            "default": { "$ref": "#/$defs/launch" }
+          }
+        },
+        "allowAdditionalArguments": { "type": "boolean", "default": false },
+        "allowedDynamicEnvironmentVariables": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "staticSecretBindings": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "default": {}
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "displayName", "environment", "allowedOperations", "allowedDeliveries", "approvalMode"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "displayName": { "type": "string", "minLength": 1 },
+        "serverId": { "type": ["string", "null"] },
+        "endpoint": { "type": ["string", "null"] },
+        "profileId": { "type": ["string", "null"] },
+        "credentialKind": { "type": ["string", "null"] },
+        "permissions": { "type": ["array", "null"], "items": { "type": "string" } },
+        "allowedClients": { "type": ["array", "null"], "items": { "type": "string" } },
+        "maxTtlSeconds": { "type": ["integer", "null"], "minimum": 1 },
+        "environment": { "enum": ["LocalTest", "Sandbox", "Dev", "Staging", "Prod"] },
+        "allowedOperations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "allowedDeliveries": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["ProcessEnv", "ApiConnector", "SshBroker", "TemporaryFile"] }
+        },
+        "approvalMode": { "enum": ["Auto", "Manual"] },
+        "processProfile": {
+          "oneOf": [
+            { "$ref": "#/$defs/processProfile" },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

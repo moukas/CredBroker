@@ -1,0 +1,69 @@
+# MCP contract
+
+The stdio adapter supports `initialize`, `notifications/initialized`, `tools/list` and `tools/call`. It advertises protocol version `2025-11-25`. Tool schemas and generic help are generated from the same catalog.
+
+## Discovery
+
+Call `broker_help` for schemas, examples and workflow. Help is available without pairing. All inventory calls require a paired client and return only profiles visible to that client. An unpaired client can still initialize and read tool schemas.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `servers_list` | none | Visible server IDs and endpoints |
+| `profiles_list` | optional `server_id` | Visible profiles |
+| `profile_describe` | `profile_id` | One visible profile. Use the unique resource ID if profile names overlap |
+| `resources_list` | none | Legacy resource inventory |
+| `access_list` | none | Caller sessions, grants and executions |
+
+Profiles describe environment, credential kind, declared permissions, delivery modes and version. Declared permissions do not independently verify provider scopes. Discovery never returns vault references or credential values. A profile that is unavailable to the caller cannot be looked up directly.
+
+## Session and approval
+
+`session_open` requires `project` and accepts `ttl_seconds` and `conversation_id`. The latter is an untrusted display label. The response includes `verifiedConversation`. A separately bound host conversation is required for reusable consent. An isolated host instance can use a dedicated token created through the admin CLI's `client bind <clientId> <conversationId>` command. A shared client token supports one-shot access only.
+
+```json
+{ "project": "demo", "conversation_id": "display-label" }
+```
+
+`access_request` requires `session_id`, `resource_id` (the unique `id` returned by discovery), `operations`, `requested_ttl_seconds` and `delivery`. Optional fields are `reason`, `idempotency_key` and `reusable` (default false).
+
+```json
+{
+  "session_id": "ses_...",
+  "resource_id": "local/demo/env-check",
+  "operations": ["process.run"],
+  "requested_ttl_seconds": 300,
+  "delivery": "ProcessEnv",
+  "reason": "Run the registered test",
+  "reusable": false
+}
+```
+
+An immediate response may contain a grant. For a pending request, poll `access_status` with `{"id":"req_..."}` until the user approves or denies it. A denial requires a new decision before access can proceed. Unsupported delivery or operations must be corrected using the profile description. Expired or revoked access requires a new request. Requested lifetime is an upper bound and may be shortened by policy or approval.
+
+## Execution
+
+`process_run` accepts a `grant_id` for the one-shot path, or a `consent_id` and `execution_key` for conversation consent. Supply one ID. Each consent run obtains a fresh execution grant. Retrying the same execution key returns the existing execution. Optional `additional_arguments` and `secret_bindings` remain subject to profile policy.
+
+```json
+{ "grant_id": "grt_...", "additional_arguments": [] }
+```
+
+```json
+{ "consent_id": "consent_...", "execution_key": "run-001" }
+```
+
+Use `execution_status` with `{"execution_id":"exe_..."}` to check state and redacted output. A dynamic binding may contain an opaque temporary reference, for example `{"DEMO_SECRET":"local/demo/run-001/db-password"}`. Only explicitly permitted variables and references are accepted. Process environment values can be inherited by descendants.
+
+`secret_generate` accepts `session_id`, `run_id`, `name` and optional `ttl_seconds`. It returns an opaque reference and expiration. No secret value is returned.
+
+## Cleanup
+
+`access_release` accepts `{"grant_id":"grt_..."}` or `{"consent_id":"consent_..."}` and revokes the access. `session_close` accepts `{"session_id":"ses_..."}` and closes the session and its access. Close the session when work is complete. Revocation cannot recall copies of static credentials already delivered to a workload.
+
+## Errors and boundaries
+
+RPC errors include a broker error code and message. Pair the client if discovery reports an authentication error. Check the visible profile and delivery after a policy denial. Reopen a session and request access after expiry. Reusable consent is unavailable without verified conversation binding. Invalid tool arguments produce JSON-RPC invalid-parameter errors.
+
+MCP cannot approve requests, mutate policy, export vault data or retrieve secret values. Generic HTTP and SSH execution are unavailable.
+
+

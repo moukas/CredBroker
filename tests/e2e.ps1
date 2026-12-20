@@ -1,0 +1,324 @@
+# Run after dotnet build -c Release. Requires an unused broker endpoint.
+[CmdletBinding()]
+param([string]$Configuration = 'Release', [string]$Package, [switch]$Browser,
+    [ValidateSet('passphrase','dpapi','secret-service')][string]$Protector = 'passphrase')
+$ErrorActionPreference = 'Stop'
+if ($Protector -eq 'secret-service' -and (!$IsLinux -or $env:CB_ISOLATED_KEYRING -ne 'yes')) {
+    throw 'Use tests/linux-secret-service.sh with a disposable keyring.'
+}
+if ($Protector -eq 'dpapi' -and !$IsWindows) { throw 'DPAPI requires Windows.' }
+$root = Split-Path $PSScriptRoot -Parent
+$tempBase = if ($IsWindows) { [IO.Path]::GetTempPath() } else { '/tmp' }
+$homeDir = Join-Path $tempBase ('cb-e2e-' + [guid]::NewGuid().ToString('N'))
+$children = [Collections.Generic.List[Diagnostics.Process]]::new()
+$adminToken = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+
+function Assert-E2E([bool]$Condition, [string]$Message) {
+    if (!$Condition) { throw $Message }
+}
+function New-E2EStartInfo([string]$Project) {
+    if ($Package) {
+        $suffix = if ($IsWindows) { '.exe' } else { '' }
+        $component = $Project.Split('.')[-1]
+        $path = Join-Path $Package "$component/$Project$suffix"
+        return [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $path).Path)
+    }
+    $info = [Diagnostics.ProcessStartInfo]::new('dotnet')
+    $info.ArgumentList.Add((Join-Path $root "src/$Project/bin/$Configuration/net10.0/$Project.dll"))
+    return $info
+}
+function Start-E2EProcess([string]$Project, [string]$ClientToken = '') {
+    $start = New-E2EStartInfo $Project
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.Environment['CB_HOME'] = $homeDir
+    $start.Environment['CB_RUNTIME_DIR'] = $homeDir
+    $start.Environment['CB_RESOURCE_CONFIG'] = Join-Path $homeDir 'resources.json'
+    if ($Project -in @('CredentialBroker.BrokerHost', 'CredentialBroker.ApprovalUi')) {
+        $start.Environment['CB_ADMIN_TOKEN'] = $adminToken
+    } else {
+        $start.Environment.Remove('CB_ADMIN_TOKEN') | Out-Null
+    }
+    if ($Project -eq 'CredentialBroker.BrokerHost') {
+        $start.Environment['CB_KEY_PROTECTOR'] = $Protector
+        $start.Environment.Remove('CB_VAULT_PASSPHRASE') | Out-Null
+        if ($Protector -eq 'passphrase') { $start.Environment['CB_VAULT_PASSPHRASE'] = $adminToken }
+        $start.Environment['CB_EDIT_REGISTRY'] = '1'
+    } else {
+        $start.Environment.Remove('CB_VAULT_PASSPHRASE') | Out-Null
+    }
+    $start.Environment['CB_CLIENT_ID'] = 'e2e-agent'
+    $start.Environment['CB_CLIENT_TOKEN'] = $ClientToken
+    $start.Environment['CB_UI_PORT'] = [string]$uiPort
+    $process = [Diagnostics.Process]::Start($start)
+    # Drain stderr so a long-running host cannot block on a full pipe.
+    $null = $process.StandardError.ReadToEndAsync()
+    $children.Add($process)
+    return $process
+}
+function Invoke-E2ECli([string[]]$Arguments) {
+    $start = New-E2EStartInfo 'CredentialBroker.Cli'
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($arg in $Arguments) { $start.ArgumentList.Add($arg) }
+    $start.Environment['CB_HOME'] = $homeDir
+    $start.Environment['CB_RUNTIME_DIR'] = $homeDir
+    $start.Environment['CB_ADMIN_TOKEN'] = $adminToken
+    $cli = [Diagnostics.Process]::Start($start)
+    $outTask = $cli.StandardOutput.ReadToEndAsync()
+    $errTask = $cli.StandardError.ReadToEndAsync()
+    if (!$cli.WaitForExit(15000)) { $cli.Kill(); throw 'CLI timed out.' }
+    if ($cli.ExitCode -ne 0) { throw "CLI failed: $($errTask.Result)" }
+    return ($outTask.Result | ConvertFrom-Json)
+}
+function Invoke-E2EMcp($Process, [string]$Tool, $Arguments = @{}) {
+    $request = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = $Tool; arguments = $Arguments } } | ConvertTo-Json -Depth 20 -Compress
+    $Process.StandardInput.WriteLine($request)
+    $Process.StandardInput.Flush()
+    $read = $Process.StandardOutput.ReadLineAsync()
+    if (!$read.Wait(15000)) { throw "MCP $Tool timed out." }
+    $response = $read.Result | ConvertFrom-Json
+    if ($script:fakeSecret) { Assert-E2ENoSecret $read.Result $script:fakeSecret "MCP $Tool response" }
+    if ($response.error) {
+        $exception = [Exception]::new("MCP $Tool failed: $($response.error.message)")
+        $exception.Data['McpCode'] = $response.error.code
+        $exception.Data['BrokerCode'] = ($response.error.message -split ':', 2)[0]
+        throw $exception
+    }
+    return ($response.result.content[0].text | ConvertFrom-Json)
+}
+function Assert-E2EMcpDenied($Process, [string]$Tool, $Arguments, [string]$Code) {
+    try { $null = Invoke-E2EMcp $Process $Tool $Arguments }
+    catch {
+        Assert-E2E ($_.Exception.Data['McpCode'] -eq -32010 -and $_.Exception.Data['BrokerCode'] -eq $Code) "Unexpected failure for $Tool. Expected $Code. $($_.Exception.Message)"
+        return
+    }
+    throw "$Tool unexpectedly succeeded."
+}
+function Assert-E2EPost([string]$Path, $Body, [int]$Status, [hashtable]$Headers) {
+    $result = Invoke-WebRequest "$uiUrl$Path" -Method Post -Headers $Headers -Body $Body -SkipHttpErrorCheck -MaximumRedirection 0
+    Assert-E2E ([int]$result.StatusCode -eq $Status) "Unexpected HTTP status $($result.StatusCode) for $Path. Expected $Status."
+}
+function Copy-E2EBody([hashtable]$Body, [hashtable]$Changes) {
+    $copy = $Body.Clone()
+    foreach ($key in $Changes.Keys) { $copy[$key] = $Changes[$key] }
+    return $copy
+}
+function Assert-E2ENoSecret([string]$Text, [string]$Secret, [string]$Surface) {
+    Assert-E2E (!$Text.Contains($Secret)) "Synthetic secret appeared in $Surface."
+}
+function Invoke-E2EBrowser([string]$Action, [string]$Id) {
+    $scriptPath = Join-Path $PSScriptRoot 'browser.py'
+    if ($IsWindows) { & py -3 $scriptPath $uiUrl $Action $Id }
+    else { & python3 $scriptPath $uiUrl $Action $Id }
+    if ($LASTEXITCODE -ne 0) { throw "Browser check failed during $Action." }
+}
+
+try {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $uiPort = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $uiUrl = "http://127.0.0.1:$uiPort"
+    if ($IsWindows) {
+        $pipes = [IO.Directory]::GetFiles('\\.\pipe\')
+        Assert-E2E (!($pipes -match 'credential-broker(-admin)?-v2$')) 'A broker is already running.'
+    }
+    $null = New-Item -ItemType Directory -Path $homeDir
+    $launch = if ($IsWindows) {
+        @{ windows = @{ executable = 'powershell.exe'; fixedArguments = @('-NoProfile','-NonInteractive','-Command','if ($env:DEMO_TOKEN) { Write-Output synthetic } else { exit 2 }') } }
+    } elseif ($IsMacOS) {
+        @{ macos = @{ executable = '/bin/sh'; fixedArguments = @('-c','test -n "$DEMO_TOKEN" && echo synthetic') } }
+    } else {
+        @{ linux = @{ executable = '/bin/sh'; fixedArguments = @('-c','test -n "$DEMO_TOKEN" && echo synthetic') } }
+    }
+    $profiles = @(
+        foreach ($entry in @(
+            @{ id = 'sandbox/read'; environment = 'Sandbox'; operation = 'read' },
+            @{ id = 'prod/read'; environment = 'Prod'; operation = 'read' },
+            @{ id = 'prod/write'; environment = 'Prod'; operation = 'write' }
+        )) {
+            @{
+                id = $entry.id; displayName = $entry.id; serverId = 'demo'; endpoint = 'https://example.invalid'
+                profileId = $entry.id; environment = $entry.environment
+                allowedOperations = @('process.run', $entry.operation); allowedDeliveries = @('ProcessEnv')
+                approvalMode = 'Manual'; processProfile = @{ platforms = $launch; staticSecretBindings = @{ DEMO_TOKEN = "demo/$($entry.id)/token" } }
+            }
+        }
+    )
+    $profiles | ConvertTo-Json -Depth 15 | Set-Content (Join-Path $homeDir 'resources.json') -Encoding utf8
+    $broker = Start-E2EProcess 'CredentialBroker.BrokerHost'
+    $ready = $false
+    for ($i = 0; $i -lt 50; $i++) {
+        if ($broker.HasExited) { throw 'Broker exited during startup.' }
+        try { $null = Invoke-E2ECli @('health'); $ready = $true; break } catch { Start-Sleep -Milliseconds 200 }
+    }
+    Assert-E2E $ready 'Broker did not start.'
+    $paired = Invoke-E2ECli @('client','pair','e2e-agent')
+    $a = Invoke-E2ECli @('client','bind','e2e-agent','conversation-a')
+    $b = Invoke-E2ECli @('client','bind','e2e-agent','conversation-b')
+    $mcpA = Start-E2EProcess 'CredentialBroker.Mcp' $a.clientToken
+    $mcpB = Start-E2EProcess 'CredentialBroker.Mcp' $b.clientToken
+    $ui = Start-E2EProcess 'CredentialBroker.ApprovalUi'
+    $ready = $false
+    for ($i = 0; $i -lt 50; $i++) {
+        try { $page = Invoke-WebRequest "$uiUrl/" -SessionVariable uiSession; $ready = $true; break }
+        catch { Start-Sleep -Milliseconds 200 }
+    }
+    Assert-E2E $ready 'Approval UI did not start.'
+    $help = Invoke-E2EMcp $mcpA 'broker_help'
+    Assert-E2E ($help.tools.name -contains 'process_run') 'MCP help omitted process execution.'
+    $inventory = @(Invoke-E2EMcp $mcpA 'profiles_list')
+    Assert-E2E ($inventory.Count -eq 3) 'Discovery did not return all demo profiles.'
+    $saved = @{}
+    foreach ($key in @('CB_CLIENT_ID','CB_CLIENT_TOKEN','CB_HOME','CB_RUNTIME_DIR','CB_CLI_PATH')) {
+        $saved[$key] = [Environment]::GetEnvironmentVariable($key)
+    }
+    try {
+        $env:CB_CLIENT_ID = 'e2e-agent'
+        $env:CB_CLIENT_TOKEN = $a.clientToken
+        $env:CB_HOME = $env:CB_RUNTIME_DIR = $homeDir
+        $env:CB_CLI_PATH = if ($Package) { (New-E2EStartInfo 'CredentialBroker.Cli').FileName } else {
+            Join-Path $root "src/CredentialBroker.Cli/bin/$Configuration/net10.0/CredentialBroker.Cli.dll"
+        }
+        $module = if ($Package) { Join-Path $Package 'CredBroker/CredBroker.psm1' } else { Join-Path $root 'scripts/CredBroker/CredBroker.psm1' }
+        Import-Module $module -Force -Scope Local
+        Assert-E2E (@(Get-CBProfile -ServerId demo).Count -eq 3) 'PowerShell discovery failed.'
+    } finally {
+        foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+    }
+    $csrf = [Net.WebUtility]::HtmlDecode([regex]::Match($page.Content, 'name="csrf"\s+value="([^"]+)"').Groups[1].Value)
+    if (!$csrf) { $csrf = [Net.WebUtility]::HtmlDecode([regex]::Match($page.Content, "name='csrf'\s+value='([^']+)'").Groups[1].Value) }
+    Assert-E2E ([bool]$csrf) 'Dashboard lacked CSRF token.'
+    $fakeSecret = [guid]::NewGuid().ToString('N')
+    $secretBody = @{ csrf = $csrf; id = 'demo/prod/read/token'; owner = 'demo'; value = $fakeSecret; confirm = 'yes' }
+    Assert-E2EPost '/manage/secret' (Copy-E2EBody $secretBody @{ csrf = 'invalid' }) 403 @{ Origin = $uiUrl }
+    Assert-E2EPost '/manage/secret' $secretBody 403 @{ Origin = 'http://example.invalid' }
+    Assert-E2EPost '/manage/secret' $secretBody 403 @{}
+    Assert-E2EPost '/manage/secret' $secretBody 403 @{ Origin = 'null' }
+    Assert-E2EPost '/manage/secret' $secretBody 403 @{ Origin = $uiUrl; 'Sec-Fetch-Site' = 'cross-site' }
+    Assert-E2EPost '/manage/secret' (Copy-E2EBody $secretBody @{ confirm = 'no' }) 400 @{ Origin = $uiUrl }
+    $savedPage = Invoke-WebRequest "$uiUrl/manage/secret" -Method Post -WebSession $uiSession -Headers @{ Origin = $uiUrl } -Body @{
+        csrf = $csrf; id = 'demo/prod/read/token'; owner = 'demo'; value = $fakeSecret; confirm = 'yes'
+    }
+    Assert-E2E (!$savedPage.Content.Contains($fakeSecret)) 'UI returned the imported token.'
+    $sessionA = Invoke-E2EMcp $mcpA 'session_open' @{ project = 'demo'; conversation_id = 'conversation-a' }
+    $sessionB = Invoke-E2EMcp $mcpB 'session_open' @{ project = 'demo'; conversation_id = 'conversation-b' }
+    Assert-E2E ($sessionA.verifiedConversation -and $sessionB.verifiedConversation) 'Sessions were not verified.'
+    $requestArgs = @{ session_id = $sessionA.sessionId; resource_id = 'prod/read'; operations = @('process.run','read'); requested_ttl_seconds = 300; delivery = 'ProcessEnv'; reusable = $true }
+    $request = Invoke-E2EMcp $mcpA 'access_request' $requestArgs
+    Assert-E2E ($request.state -eq 'Pending') 'Production request did not await approval.'
+    $page = Invoke-WebRequest "$uiUrl/" -WebSession $uiSession
+    $csrf = [regex]::Match($page.Content, 'name="csrf"\s+value="([^"]+)"').Groups[1].Value
+    if (!$csrf) { $csrf = [regex]::Match($page.Content, "name='csrf'\s+value='([^']+)'").Groups[1].Value }
+    $csrf = [Net.WebUtility]::HtmlDecode($csrf)
+    Assert-E2E ([bool]$csrf) 'Approval form lacked CSRF token.'
+    if ($Browser) { Invoke-E2EBrowser 'approve' $request.requestId }
+    else {
+        $null = Invoke-WebRequest "$uiUrl/approve/$($request.requestId)" -Method Post -WebSession $uiSession -Headers @{ Origin = $uiUrl } -Body @{ csrf = $csrf; ttlSeconds = '300'; reusable = 'true' }
+    }
+    $approved = Invoke-E2EMcp $mcpA 'access_status' @{ id = $request.requestId }
+    $consent = $approved.consentId
+    if (!$consent) {
+        $access = Invoke-E2EMcp $mcpA 'access_list'
+        $consent = @($access.grants | Where-Object { $_.requestId -eq $request.requestId -and $_.isConsent })[0].id
+    }
+    Assert-E2E ([bool]$consent) 'UI did not issue reusable consent.'
+    $run1 = Invoke-E2EMcp $mcpA 'process_run' @{ consent_id = $consent; execution_key = 'first' }
+    $run2 = Invoke-E2EMcp $mcpA 'process_run' @{ consent_id = $consent; execution_key = 'second' }
+    Assert-E2E ($run1.executionId -ne $run2.executionId) 'Repeated runs were not distinct.'
+    foreach ($run in @($run1, $run2)) {
+        $status = $null
+        for ($i = 0; $i -lt 100; $i++) {
+            $status = Invoke-E2EMcp $mcpA 'execution_status' @{ execution_id = $run.executionId }
+            if ($status.state -notin @('Starting', 'Running')) { break }
+            Start-Sleep -Milliseconds 50
+        }
+        Assert-E2E ($status.state -eq 'Completed' -and $status.stdout.Trim() -eq 'synthetic') 'Synthetic workload did not complete as expected.'
+    }
+    Assert-E2EMcpDenied $mcpB 'access_status' @{ id = $consent } 'principal_mismatch'
+    Assert-E2EMcpDenied $mcpB 'access_status' @{ id = $request.requestId } 'principal_mismatch'
+    Assert-E2EMcpDenied $mcpB 'process_run' @{ consent_id = $consent; execution_key = 'foreign' } 'principal_mismatch'
+    Assert-E2EMcpDenied $mcpB 'execution_status' @{ execution_id = $run1.executionId } 'principal_mismatch'
+    Assert-E2EMcpDenied $mcpB 'access_request' $requestArgs 'principal_mismatch'
+    $requestArgs.session_id = $sessionB.sessionId
+    $other = Invoke-E2EMcp $mcpB 'access_request' $requestArgs
+    Assert-E2E ($other.state -eq 'Pending') 'Other conversation inherited consent.'
+    if ($Browser) { Invoke-E2EBrowser 'revoke' $consent }
+    else {
+        $null = Invoke-WebRequest "$uiUrl/manage/revoke" -Method Post -WebSession $uiSession -Headers @{ Origin = $uiUrl } -Body @{ csrf = $csrf; id = $consent; confirm = 'yes' }
+    }
+    Assert-E2EMcpDenied $mcpA 'process_run' @{ consent_id = $consent; execution_key = 'after-release' } 'grant_inactive'
+    $registryPath = Join-Path $homeDir 'resources.json'
+    $originalJson = [IO.File]::ReadAllText($registryPath)
+    $revision = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($originalJson)))
+    $editedProfiles = $originalJson | ConvertFrom-Json
+    $unsafeName = '<script>alert("e2e")</script>'
+    ($editedProfiles | Where-Object id -eq 'prod/read').displayName = $unsafeName
+    $editedJson = ConvertTo-Json -InputObject @($editedProfiles) -Depth 20
+    $settingsBody = @{ csrf = $csrf; id = $revision; confirm = 'yes'; json = $editedJson }
+    Assert-E2EPost '/manage/settings' (Copy-E2EBody $settingsBody @{ confirm = '' }) 400 @{ Origin = $uiUrl }
+    Assert-E2EPost '/manage/settings' (Copy-E2EBody $settingsBody @{ json = '{ invalid json' }) 400 @{ Origin = $uiUrl }
+    Assert-E2E ([IO.File]::ReadAllText($registryPath) -ceq $originalJson) 'Rejected settings changed the registry.'
+    Assert-E2E ((Invoke-E2EMcp $mcpB 'access_status' @{ id = $other.requestId }).state -eq 'Pending') 'Rejected settings cancelled a request.'
+    $null = Invoke-WebRequest "$uiUrl/manage/settings" -Method Post -WebSession $uiSession -Headers @{ Origin = $uiUrl } -Body $settingsBody
+    $updated = @(Invoke-E2EMcp $mcpA 'profiles_list')
+    Assert-E2E ([bool]($updated | Where-Object { $_.id -eq 'prod/read' -and $_.displayName -eq $unsafeName })) 'Registry edit was not reflected in discovery.'
+    $dashboard = Invoke-WebRequest "$uiUrl/" -WebSession $uiSession
+    Assert-E2E (!$dashboard.Content.Contains($unsafeName) -and $dashboard.Content.Contains('&lt;script&gt;')) 'Dashboard did not escape the profile name.'
+    Assert-E2ENoSecret $dashboard.Content $fakeSecret 'dashboard'
+    Assert-E2ENoSecret (Invoke-WebRequest "$uiUrl/api/pending" -WebSession $uiSession).Content $fakeSecret 'pending API'
+    foreach ($auditFile in @(Get-ChildItem (Join-Path $homeDir 'audit') -File -Recurse)) {
+        Assert-E2ENoSecret ([IO.File]::ReadAllText($auditFile.FullName)) $fakeSecret 'audit log'
+    }
+    $pendingStatus = Invoke-E2EMcp $mcpB 'access_status' @{ id = $other.requestId }
+    Assert-E2E ($pendingStatus.state -eq 'Cancelled') 'Registry edit did not cancel the pending request.'
+    $staleRejected = $false
+    try { $null = Invoke-WebRequest "$uiUrl/manage/settings" -Method Post -WebSession $uiSession -Headers @{ Origin = $uiUrl } -Body $settingsBody }
+    catch { $staleRejected = $_.Exception.Response.StatusCode -eq 400 }
+    Assert-E2E $staleRejected 'Stale registry edit was accepted.'
+    # Restart drops bound conversation tokens and all reusable consent.
+    $broker.Kill($true)
+    $broker.WaitForExit()
+    $broker = Start-E2EProcess 'CredentialBroker.BrokerHost'
+    $ready = $false
+    for ($i = 0; $i -lt 50; $i++) {
+        if ($broker.HasExited) { throw 'Broker failed during restart.' }
+        try { $null = Invoke-E2ECli @('health'); $ready = $true; break } catch { Start-Sleep -Milliseconds 200 }
+    }
+    Assert-E2E $ready 'Broker did not restart.'
+    Assert-E2EMcpDenied $mcpA 'access_status' @{ id = $consent } 'client_auth_failed'
+    $newBinding = Invoke-E2ECli @('client','bind','e2e-agent','conversation-a')
+    $fresh = Start-E2EProcess 'CredentialBroker.Mcp' $newBinding.clientToken
+    $newSession = Invoke-E2EMcp $fresh 'session_open' @{ project = 'demo'; conversation_id = 'conversation-a' }
+    $requestArgs.session_id = $newSession.sessionId
+    $newRequest = Invoke-E2EMcp $fresh 'access_request' $requestArgs
+    Assert-E2E ($newRequest.state -eq 'Pending') 'Restart retained reusable consent.'
+    $once = Invoke-E2ECli @('approve', $newRequest.requestId, '120')
+    Assert-E2E (!$once.isConsent) 'CLI accidentally granted reusable access.'
+    $afterRestart = Invoke-E2EMcp $fresh 'process_run' @{ grant_id = $once.id }
+    for ($i = 0; $i -lt 200; $i++) {
+        $status = Invoke-E2EMcp $fresh 'execution_status' @{ execution_id = $afterRestart.executionId }
+        if ($status.state -notin @('Starting', 'Running')) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    Assert-E2E ($status.state -eq 'Completed' -and $status.stdout.Trim() -eq 'synthetic') 'Vault could not be reopened after broker restart.'
+    Assert-E2EMcpDenied $fresh 'process_run' @{ grant_id = $once.id } 'grant_consumed'
+    $legacy = Start-E2EProcess 'CredentialBroker.Mcp' $paired.clientToken
+    $legacySession = Invoke-E2EMcp $legacy 'session_open' @{ project = 'demo' }
+    Assert-E2E (!$legacySession.verifiedConversation) 'Legacy client unexpectedly received verified context.'
+    Write-Host "PASS broker, CLI pairing, MCP discovery, UI approval, isolation, restart, $Protector vault and legacy session"
+} finally {
+    foreach ($child in $children) {
+        try { if (!$child.HasExited) { $child.Kill($true); $child.WaitForExit() } } catch {}
+        $child.Dispose()
+    }
+    if (Test-Path -LiteralPath $homeDir) {
+        $resolved = (Resolve-Path -LiteralPath $homeDir).Path
+        $expected = [IO.Path]::GetFullPath($homeDir)
+        if ($resolved -eq $expected) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+    }
+}

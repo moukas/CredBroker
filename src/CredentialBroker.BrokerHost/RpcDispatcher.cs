@@ -1,0 +1,139 @@
+using System.Text.Json;
+using CredentialBroker.Contracts;
+using CredentialBroker.Core;
+using CredentialBroker.Infrastructure;
+
+namespace CredentialBroker.BrokerHost;
+
+public sealed class RpcDispatcher
+{
+    private readonly AdminSettings? _settings;
+    private readonly BrokerRuntime _runtime;
+    private readonly BrokerHostInfo _hostInfo;
+    private readonly ClientPairingStore _clients;
+    private readonly AdminTokenAuthenticator _adminAuth;
+
+    public RpcDispatcher(
+        BrokerRuntime runtime,
+        BrokerHostInfo hostInfo,
+        ClientPairingStore clients,
+        AdminTokenAuthenticator adminAuth, AdminSettings? settings = null)
+    {
+        _settings = settings;
+        _runtime = runtime;
+        _hostInfo = hostInfo;
+        _clients = clients;
+        _adminAuth = adminAuth;
+    }
+
+    public Task<object?> HandlePublicAsync(RpcRequest request, CancellationToken cancellationToken)
+    {
+        string? conversation = null;
+        if (request.Method != "health")
+        {
+            var identity = _clients.Resolve(request.PrincipalId, request.ClientToken);
+            request = request with { PrincipalId = identity.Principal };
+            conversation = identity.Conversation;
+        }
+
+        return request.Method switch
+        {
+            "health" => Task.FromResult<object?>(new
+            {
+                status = "ok",
+                version = _hostInfo.Version,
+                platform = _hostInfo.Platform,
+                profile = _hostInfo.SecurityProfile
+            }),
+            "resources.list" => Task.FromResult<object?>(_runtime.ListResources(request.PrincipalId)),
+            "access.list" => Task.FromResult<object?>(_runtime.Inventory(request.PrincipalId)),
+            "session.open" => Box(_runtime.OpenSessionAsync(
+                request.PrincipalId,
+                Deserialize<OpenSessionInput>(request.Payload),
+                cancellationToken, conversation)),
+            "access.request" => Box(_runtime.RequestAccessAsync(
+                request.PrincipalId,
+                Deserialize<AccessRequestInput>(request.Payload),
+                cancellationToken)),
+            "access.status" => Task.FromResult<object?>(_runtime.GetAccessStatus(
+                request.PrincipalId,
+                Deserialize<AccessStatusInput>(request.Payload))),
+            "process.run" => Box(_runtime.RunProcessAsync(
+                request.PrincipalId,
+                Deserialize<ProcessRunInput>(request.Payload),
+                cancellationToken)),
+            "execution.status" => Task.FromResult<object?>(_runtime.GetExecutionStatus(
+                request.PrincipalId,
+                Deserialize<ExecutionStatusInput>(request.Payload))),
+            "secret.generate" => Box(_runtime.GenerateSecretAsync(
+                request.PrincipalId,
+                Deserialize<SecretGenerateInput>(request.Payload),
+                cancellationToken)),
+            "access.release" => Box(_runtime.ReleaseGrantAsync(
+                request.PrincipalId,
+                Deserialize<ReleaseGrantInput>(request.Payload),
+                cancellationToken)),
+            "session.close" => Box(_runtime.CloseSessionAsync(
+                request.PrincipalId,
+                Deserialize<CloseSessionInput>(request.Payload),
+                cancellationToken)),
+            _ => throw new BrokerException("method_not_found", $"Unknown public method '{request.Method}'.")
+        };
+    }
+
+    public Task<object?> HandleAdminAsync(RpcRequest request, CancellationToken cancellationToken)
+    {
+        _adminAuth.Authenticate(request.AdminToken);
+        return request.Method switch
+        {
+            "admin.health" => Task.FromResult<object?>(new
+            {
+                status = "ok",
+                version = _hostInfo.Version,
+                platform = _hostInfo.Platform,
+                profile = _hostInfo.SecurityProfile,
+                keyProtector = _hostInfo.KeyProtector,
+                publicIpc = _hostInfo.PublicEndpoint.ToString(),
+                adminIpc = _hostInfo.AdminEndpoint.ToString(),
+                warning = "prototype admin plane; public clients require pairing, but the admin endpoint remains accessible to trusted same-user processes"
+            }),
+            "admin.settings" when _settings != null => Task.FromResult<object?>(_settings.Read()),
+            "admin.audit" when _settings != null => Task.FromResult<object?>(_settings.Recent()),
+            "admin.settings.save" when _settings != null => Box(_settings.SaveAsync(_runtime, Deserialize<RegistryDocument>(request.Payload), cancellationToken)),
+            "admin.resources.list" => Task.FromResult<object?>(_runtime.ListResources()),
+            "admin.access.list" => Task.FromResult<object?>(_runtime.Inventory()),
+            "admin.clients.list" => Task.FromResult<object?>(_clients.List()),
+            "admin.conversation.bind" => Task.FromResult<object?>(_clients.Bind(request.PrincipalId, Deserialize<BindConversationInput>(request.Payload))),
+            "admin.requests.pending" => Task.FromResult<object?>(_runtime.ListPendingRequests()),
+            "admin.request.approve" => Box(_runtime.ApproveAsync(
+                Deserialize<ApproveRequestInput>(request.Payload),
+                cancellationToken)),
+            "admin.request.deny" => Box(_runtime.DenyAsync(
+                Deserialize<DenyRequestInput>(request.Payload),
+                cancellationToken)),
+            "admin.grant.revoke" => Box(_runtime.RevokeGrantAdminAsync(
+                Deserialize<RevokeGrantInput>(request.Payload),
+                cancellationToken)),
+            "admin.client.pair" => Task.FromResult<object?>(_clients.Pair(
+                request.PrincipalId,
+                Deserialize<PairClientInput>(request.Payload))),
+            "admin.client.revoke" => RevokeClientAsync(request.Payload, cancellationToken),
+            "admin.secret.put" => Box(_runtime.PutSecretAsync(
+                Deserialize<SecretPutInput>(request.Payload),
+                cancellationToken)),
+            _ => throw new BrokerException("method_not_found", $"Unknown admin method '{request.Method}'.")
+        };
+    }
+
+    private async Task<object?> RevokeClientAsync(JsonElement payload, CancellationToken cancellationToken)
+    {
+        var principalId = _clients.Revoke(Deserialize<RevokeClientInput>(payload));
+        return await _runtime.RevokeClientAsync(principalId, cancellationToken);
+    }
+
+    private static T Deserialize<T>(JsonElement payload) =>
+        payload.Deserialize<T>(BrokerJson.Options)
+        ?? throw new BrokerException("invalid_request", $"Invalid payload for {typeof(T).Name}.");
+
+    private static async Task<object?> Box<T>(Task<T> task) => await task;
+}

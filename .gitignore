@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+.idea/
+.vscode/
+artifacts/
+data/
+*.user
+*.suo
+*.log
+*.tmp
+.env
+secrets*.json
+masterkey.dpapi
+masterkey.wrap
+passphrase.salt

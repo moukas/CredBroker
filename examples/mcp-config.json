@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "credential-broker": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "C:\\path\\to\\credential-broker-prototype\\src\\CredentialBroker.Mcp"
+      ],
+      "env": {
+        "CB_CLIENT_ID": "my-local-agent",
+        "CB_CLIENT_TOKEN": "inject-from-protected-config"
+      }
+    }
+  }
+}

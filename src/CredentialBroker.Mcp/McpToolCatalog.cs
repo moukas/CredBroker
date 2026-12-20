@@ -1,0 +1,209 @@
+namespace CredentialBroker.Mcp;
+
+public static class McpToolCatalog
+{
+    public const string Instructions =
+        "Call broker_help for schemas and examples. Pair the client before discovery. " +
+        "Use servers_list, profiles_list and profile_describe to choose a visible profile. Use its unique id as resource_id. " +
+        "Open a session, request access, and poll access_status while approval is pending. " +
+        "Run the registered process with a grant_id or an approved consent_id and execution_key. " +
+        "Reuse an execution key only to retry the same run. Check execution_status, release access and close the session. " +
+        "Conversation labels are untrusted. Reusable consent requires a separately bound host conversation; otherwise request one-shot access. " +
+        "The broker supports Windows, macOS and Linux. Process execution requires a launch configuration for the current platform. " +
+        "Check allowed operations and deliveries in the profile. Pending requests require approval; expired or denied access requires a new request. " +
+        "Secrets and vault references are never returned by discovery. MCP cannot approve access or administer the broker.";
+
+    public static object Examples => new
+    {
+        session_open = new { project = "demo", conversation_id = "display-label" },
+        access_request = new
+        {
+            session_id = "ses_...", resource_id = "local/demo/env-check",
+            operations = new[] { "process.run" }, requested_ttl_seconds = 300,
+            delivery = "ProcessEnv", reusable = true
+        },
+        access_status = new { id = "req_..." },
+        process_run = new { consent_id = "consent_...", execution_key = "run-001" },
+        session_close = new { session_id = "ses_..." }
+    };
+
+    public static object[] Tools =>
+    [
+        new
+        {
+            name = "broker_help",
+            description = "Describe tools, schemas, examples and the approval workflow. Generic help requires no pairing.",
+            inputSchema = new { type = "object", properties = new { }, additionalProperties = false }
+        },
+        new
+        {
+            name = "servers_list",
+            description = "List servers with profiles visible to this paired client.",
+            inputSchema = new { type = "object", properties = new { }, additionalProperties = false }
+        },
+        new
+        {
+            name = "profiles_list",
+            description = "List visible credential profiles, optionally filtered by server ID.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new { server_id = new { type = "string" } },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "profile_describe",
+            description = "Pass the unique resource id or an unambiguous profile id to describe a visible profile, including operations and delivery modes.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new { profile_id = new { type = "string" } },
+                required = new[] { "profile_id" },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "access_list",
+            description = "List access belonging to the paired caller.",
+            inputSchema = new { type = "object", properties = new { }, additionalProperties = false }
+        },
+        new
+        {
+            name = "resources_list",
+            description = "List broker-registered resources and their allowed operations/delivery modes. No secret values are returned.",
+            inputSchema = new { type = "object", properties = new { }, additionalProperties = false }
+        },
+        new
+        {
+            name = "session_open",
+            description = "Open a broker work session for one project.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    project = new { type = "string" },
+                    ttl_seconds = new { type = "integer", minimum = 60 },
+                    conversation_id = new { type = "string", description = "Untrusted display label only." }
+                },
+                required = new[] { "project" },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "access_request",
+            description = "Request a scoped capability for a registered resource. May return an immediate grant or a pending request.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    session_id = new { type = "string" },
+                    resource_id = new { type = "string" },
+                    operations = new { type = "array", items = new { type = "string" }, minItems = 1 },
+                    requested_ttl_seconds = new { type = "integer", minimum = 1 },
+                    delivery = new { type = "string", @enum = new[] { "ProcessEnv", "ApiConnector", "SshBroker", "TemporaryFile" } },
+                    reason = new { type = "string" },
+                    reusable = new { type = "boolean", description = "Request reuse within a verified conversation when supported." },
+                    idempotency_key = new { type = "string" }
+                },
+                required = new[] { "session_id", "resource_id", "operations", "requested_ttl_seconds", "delivery" },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "access_status",
+            description = "Get the state of a request or grant owned by this client.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new { id = new { type = "string" } },
+                required = new[] { "id" },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "process_run",
+            description = "Run the registered process profile for an active ProcessEnv grant. Secret references may be bound only to explicitly allowed environment variables.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    grant_id = new { type = "string" },
+                    consent_id = new { type = "string" },
+                    execution_key = new { type = "string", description = "Required for consent runs. Reuse the same key to retry without starting another process." },
+                    additional_arguments = new { type = "array", items = new { type = "string" } },
+                    secret_bindings = new
+                    {
+                        type = "object",
+                        additionalProperties = new { type = "string" }
+                    }
+                },
+                oneOf = new[] { new { required = new[] { "grant_id" } }, new { required = new[] { "consent_id", "execution_key" } } },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "execution_status",
+            description = "Get status and redacted output for a broker-managed process execution.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new { execution_id = new { type = "string" } },
+                required = new[] { "execution_id" },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "secret_generate",
+            description = "Generate a cryptographically random temporary local-test secret. Returns only an opaque reference and expiration.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    session_id = new { type = "string" },
+                    run_id = new { type = "string" },
+                    name = new { type = "string" },
+                    ttl_seconds = new { type = "integer", minimum = 60, maximum = 604800 }
+                },
+                required = new[] { "session_id", "run_id", "name" },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "access_release",
+            description = "Revoke a grant or conversation consent owned by this client and stop associated managed work.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new { grant_id = new { type = "string" }, consent_id = new { type = "string" } },
+                oneOf = new[] { new { required = new[] { "grant_id" } }, new { required = new[] { "consent_id" } } },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "session_close",
+            description = "Close this client's broker session and revoke its active grants.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new { session_id = new { type = "string" } },
+                required = new[] { "session_id" },
+                additionalProperties = false
+            }
+        }
+    ];
+}
+

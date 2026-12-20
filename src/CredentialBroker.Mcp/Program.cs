@@ -1,0 +1,306 @@
+using System.Text.Json;
+using CredentialBroker.Contracts;
+using CredentialBroker.Mcp;
+using CredentialBroker.Transport;
+
+var principal = Environment.GetEnvironmentVariable("CB_CLIENT_ID");
+if (string.IsNullOrWhiteSpace(principal))
+    principal = "local-mcp";
+
+var home = BrokerPaths.ResolveHome();
+var clientToken = Environment.GetEnvironmentVariable("CB_CLIENT_TOKEN");
+var broker = new LocalRpcClient(TransportEndpoints.Public(home), principal, clientToken);
+var outputJson = new JsonSerializerOptions(BrokerJson.Options) { WriteIndented = true };
+
+string? line;
+while ((line = await Console.In.ReadLineAsync()) is not null)
+{
+    if (string.IsNullOrWhiteSpace(line))
+        continue;
+
+    try
+    {
+        using var doc = JsonDocument.Parse(line);
+        var root = doc.RootElement;
+        var method = root.GetProperty("method").GetString() ?? "";
+
+        if (method == "notifications/initialized")
+            continue;
+
+        var id = root.TryGetProperty("id", out var idElement) ? idElement.Clone() : default;
+
+        object? result = method switch
+        {
+            "initialize" => new
+            {
+                protocolVersion = "2025-11-25",
+                capabilities = new { tools = new { listChanged = false } },
+                serverInfo = new { name = "credential-broker-prototype", version = "0.3.0-preview" },
+                instructions = McpToolCatalog.Instructions
+            },
+            "tools/list" => new { tools = McpToolCatalog.Tools },
+            "tools/call" => await HandleToolCallAsync(root, broker, outputJson),
+            "ping" => new { },
+            _ => throw new McpException(-32601, $"Method '{method}' not found.")
+        };
+
+        if (root.TryGetProperty("id", out _))
+            await WriteResponseAsync(id, result);
+    }
+    catch (McpException ex)
+    {
+        await WriteErrorAsync(line, ex.Code, ex.Message);
+    }
+    catch (RpcCallException ex)
+    {
+        await WriteErrorAsync(line, -32010, $"{ex.Code}: {ex.Message}");
+    }
+    catch (Exception ex)
+    {
+        await WriteErrorAsync(line, -32603, ex.Message);
+    }
+}
+
+static async Task<object> HandleToolCallAsync(
+    JsonElement root,
+    LocalRpcClient broker,
+    JsonSerializerOptions prettyJson)
+{
+    var parameters = root.TryGetProperty("params", out var p) ? p : default;
+    var name = parameters.GetProperty("name").GetString()
+        ?? throw new McpException(-32602, "Tool name is required.");
+    var args = parameters.TryGetProperty("arguments", out var a) ? a : EmptyObject();
+    if (args.ValueKind != JsonValueKind.Object)
+        throw new McpException(-32602, "Arguments must be an object.");
+    if (name is "process_run" or "access_release")
+    {
+        var grant = OptionalString(args, "grant_id");
+        var consent = OptionalString(args, "consent_id");
+        if (string.IsNullOrWhiteSpace(grant) == string.IsNullOrWhiteSpace(consent))
+            throw new McpException(-32602, "Supply exactly one grant_id or consent_id.");
+        if (name == "process_run" && !string.IsNullOrWhiteSpace(consent)
+            && string.IsNullOrWhiteSpace(OptionalString(args, "execution_key")))
+            throw new McpException(-32602, "execution_key is required for consent runs.");
+    }
+
+    object value = name switch
+    {
+        "broker_help" => new { instructions = McpToolCatalog.Instructions, tools = McpToolCatalog.Tools, examples = McpToolCatalog.Examples },
+
+        "servers_list" => (await broker.CallAsync<List<ResourceView>>("resources.list"))
+            .GroupBy(r => r.ServerId)
+            .Select(g => new { serverId = g.Key, endpoint = g.First().Endpoint })
+            .ToArray(),
+
+        "profiles_list" => (await broker.CallAsync<List<ResourceView>>("resources.list"))
+            .Where(r => OptionalString(args, "server_id") is not string server || r.ServerId == server)
+            .ToArray(),
+
+        "profile_describe" => Describe(await broker.CallAsync<List<ResourceView>>("resources.list"),
+            RequiredString(args, "profile_id")),
+
+        "access_list" => await broker.CallAsync<JsonElement>("access.list"),
+
+        "resources_list" =>
+            await broker.CallAsync<List<ResourceView>>("resources.list"),
+
+        "session_open" =>
+            await broker.CallAsync<OpenSessionOutput>("session.open",
+                new OpenSessionInput(
+                    RequiredString(args, "project"),
+                    OptionalInt(args, "ttl_seconds"))
+                { ConversationId = OptionalString(args, "conversation_id") }),
+
+        "access_request" =>
+            await broker.CallAsync<AccessRequestOutput>("access.request",
+                new AccessRequestInput(
+                    RequiredString(args, "session_id"),
+                    RequiredString(args, "resource_id"),
+                    RequiredStringArray(args, "operations"),
+                    RequiredInt(args, "requested_ttl_seconds"),
+                    ParseEnum<DeliveryMode>(RequiredString(args, "delivery"), "delivery"),
+                    OptionalString(args, "reason"),
+                    OptionalString(args, "idempotency_key"))
+                { Reusable = OptionalBool(args, "reusable") }),
+
+        "access_status" =>
+            await GetAccessStatusAsync(broker, RequiredString(args, "id")),
+
+        "process_run" =>
+            await broker.CallAsync<ProcessRunOutput>("process.run",
+                new ProcessRunInput(
+                    OptionalString(args, "grant_id") ?? "",
+                    OptionalStringArray(args, "additional_arguments"),
+                    OptionalStringDictionary(args, "secret_bindings"))
+                { ConsentId = OptionalString(args, "consent_id"), ExecutionKey = OptionalString(args, "execution_key") }),
+
+        "execution_status" =>
+            await broker.CallAsync<ExecutionRecordView>("execution.status",
+                new ExecutionStatusInput(RequiredString(args, "execution_id"))),
+
+        "secret_generate" =>
+            await broker.CallAsync<SecretGenerateOutput>("secret.generate",
+                new SecretGenerateInput(
+                    RequiredString(args, "session_id"),
+                    RequiredString(args, "run_id"),
+                    RequiredString(args, "name"),
+                    OptionalInt(args, "ttl_seconds"))),
+
+        "access_release" =>
+            await broker.CallAsync<SimpleStatusOutput>("access.release",
+                new ReleaseGrantInput(OptionalString(args, "grant_id") ?? RequiredString(args, "consent_id"))),
+
+        "session_close" =>
+            await broker.CallAsync<SimpleStatusOutput>("session.close",
+                new CloseSessionInput(RequiredString(args, "session_id"))),
+
+        _ => throw new McpException(-32602, $"Unknown tool '{name}'.")
+    };
+
+    var text = JsonSerializer.Serialize(value, prettyJson);
+    return new
+    {
+        content = new[] { new { type = "text", text } },
+        isError = false
+    };
+}
+
+static ResourceView Describe(List<ResourceView> profiles, string id)
+{
+    var exact = profiles.FirstOrDefault(r => r.Id == id);
+    if (exact != null) return exact;
+    var matches = profiles.Where(r => r.ProfileId == id).ToArray();
+    return matches.Length == 1 ? matches[0] :
+        throw new McpException(-32602, "Unknown or ambiguous profile. Use the unique resource id from profiles_list.");
+}
+
+static async Task<JsonElement> GetAccessStatusAsync(LocalRpcClient broker, string id)
+{
+    var status = await broker.CallAsync<JsonElement>("access.status", new AccessStatusInput(id));
+    if (!status.TryGetProperty("state", out var state) || state.GetString() != "Approved"
+        || !status.TryGetProperty("id", out var requestId) || !id.StartsWith("req_", StringComparison.Ordinal))
+        return status;
+
+    var inventory = await broker.CallAsync<AccessInventory>("access.list");
+    var grant = inventory.Grants.FirstOrDefault(g => g.RequestId == requestId.GetString());
+    if (grant is null) return status;
+    var fields = status.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
+    fields[grant.IsConsent ? "consentId" : "grantId"] = JsonSerializer.SerializeToElement(grant.Id);
+    fields["expiresAt"] = JsonSerializer.SerializeToElement(grant.ExpiresAt, BrokerJson.Options);
+    return JsonSerializer.SerializeToElement(fields, BrokerJson.Options);
+}
+
+static async Task WriteResponseAsync(JsonElement id, object? result)
+{
+    var envelope = new { jsonrpc = "2.0", id, result };
+    await Console.Out.WriteLineAsync(JsonSerializer.Serialize(envelope, BrokerJson.Options));
+    await Console.Out.FlushAsync();
+}
+
+static async Task WriteErrorAsync(string raw, int code, string message)
+{
+    JsonElement? id = null;
+    try
+    {
+        using var doc = JsonDocument.Parse(raw);
+        if (doc.RootElement.TryGetProperty("id", out var idElement))
+            id = idElement.Clone();
+    }
+    catch
+    {
+    }
+
+    var envelope = new
+    {
+        jsonrpc = "2.0",
+        id,
+        error = new { code, message }
+    };
+    await Console.Out.WriteLineAsync(JsonSerializer.Serialize(envelope, BrokerJson.Options));
+    await Console.Out.FlushAsync();
+}
+
+static JsonElement EmptyObject() => JsonDocument.Parse("{}").RootElement.Clone();
+
+static string RequiredString(JsonElement obj, string name)
+{
+    if (!obj.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+        throw new McpException(-32602, $"'{name}' is required.");
+    return value.GetString()!;
+}
+
+static string? OptionalString(JsonElement obj, string name) =>
+    obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        ? value.GetString()
+        : null;
+
+static bool OptionalBool(JsonElement obj, string name)
+{
+    if (!obj.TryGetProperty(name, out var value)) return false;
+    if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        throw new McpException(-32602, $"'{name}' must be a boolean.");
+    return value.GetBoolean();
+}
+
+static int RequiredInt(JsonElement obj, string name)
+{
+    if (!obj.TryGetProperty(name, out var value) || !value.TryGetInt32(out var result))
+        throw new McpException(-32602, $"'{name}' must be an integer.");
+    return result;
+}
+
+static int? OptionalInt(JsonElement obj, string name) =>
+    obj.TryGetProperty(name, out var value) && value.TryGetInt32(out var result)
+        ? result
+        : null;
+
+static IReadOnlyList<string> RequiredStringArray(JsonElement obj, string name)
+{
+    if (!obj.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array)
+        throw new McpException(-32602, $"'{name}' must be an array.");
+
+    return value.EnumerateArray()
+        .Select(x => x.GetString() ?? throw new McpException(-32602, $"'{name}' must contain strings."))
+        .ToArray();
+}
+
+static IReadOnlyList<string>? OptionalStringArray(JsonElement obj, string name)
+{
+    if (!obj.TryGetProperty(name, out var value))
+        return null;
+    if (value.ValueKind != JsonValueKind.Array)
+        throw new McpException(-32602, $"'{name}' must be an array.");
+
+    return value.EnumerateArray()
+        .Select(x => x.GetString() ?? throw new McpException(-32602, $"'{name}' must contain strings."))
+        .ToArray();
+}
+
+static IReadOnlyDictionary<string, string>? OptionalStringDictionary(JsonElement obj, string name)
+{
+    if (!obj.TryGetProperty(name, out var value))
+        return null;
+    if (value.ValueKind != JsonValueKind.Object)
+        throw new McpException(-32602, $"'{name}' must be an object.");
+
+    var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var prop in value.EnumerateObject())
+    {
+        if (prop.Value.ValueKind != JsonValueKind.String)
+            throw new McpException(-32602, $"'{name}' values must be strings.");
+        result[prop.Name] = prop.Value.GetString()!;
+    }
+
+    return result;
+}
+
+static T ParseEnum<T>(string value, string field) where T : struct, Enum =>
+    Enum.TryParse<T>(value, ignoreCase: true, out var parsed)
+        ? parsed
+        : throw new McpException(-32602, $"Invalid '{field}' value '{value}'.");
+
+sealed class McpException : Exception
+{
+    public McpException(int code, string message) : base(message) => Code = code;
+    public int Code { get; }
+}

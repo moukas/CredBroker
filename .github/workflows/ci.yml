@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore CredentialBroker.sln
+      - run: dotnet build CredentialBroker.sln -c Release --no-restore
+      - run: dotnet run --project tests/CredentialBroker.SmokeTests -c Release --no-build
+      - name: Exercise paired conversations and approval UI
+        shell: pwsh
+        run: ./tests/e2e.ps1
+      - name: Install browser test driver
+        if: runner.os == 'Windows'
+        run: py -3 -m pip install playwright
+      - name: Reopen the Windows vault after restart
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/e2e.ps1 -Protector dpapi -Browser
+      - name: Reopen the Linux vault on an isolated session bus
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon gnome-keyring libsecret-tools
+          bash tests/linux-secret-service.sh
+      - name: Verify native package installation and rollback
+        if: runner.os == 'Linux' || runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $rid = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
+          ./scripts/packaging/package.ps1 -Destination artifacts -Version 0.3.0-ci -Runtime $rid
+          ./tests/package.ps1 -Package ./artifacts/0.3.0-ci

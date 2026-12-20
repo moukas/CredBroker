@@ -1,0 +1,167 @@
+[
+  {
+    "id": "demo/sandbox/read",
+    "displayName": "Demo Sandbox read",
+    "environment": "Sandbox",
+    "allowedOperations": [
+      "process.run"
+    ],
+    "allowedDeliveries": [
+      "ProcessEnv"
+    ],
+    "approvalMode": "Manual",
+    "processProfile": {
+      "platforms": {
+        "windows": {
+          "executable": "powershell.exe",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "if ($env:GH_TOKEN) { Write-Output 'GH_TOKEN is set for registered demo profile'; exit 0 } else { Write-Error 'GH_TOKEN is missing'; exit 2 }"
+          ]
+        },
+        "linux": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered demo profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        },
+        "macos": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered demo profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        }
+      },
+      "allowAdditionalArguments": false,
+      "allowedDynamicEnvironmentVariables": [],
+      "staticSecretBindings": {
+        "GH_TOKEN": "demo/sandbox/read/token"
+      }
+    },
+    "serverId": "demo",
+    "endpoint": "https://example.invalid",
+    "profileId": "read",
+    "credentialKind": "Bearer",
+    "permissions": [
+      "repo.read"
+    ],
+    "maxTtlSeconds": 600
+  },
+  {
+    "id": "demo/prod/read",
+    "displayName": "Demo Prod read",
+    "environment": "Prod",
+    "allowedOperations": [
+      "process.run"
+    ],
+    "allowedDeliveries": [
+      "ProcessEnv"
+    ],
+    "approvalMode": "Manual",
+    "processProfile": {
+      "platforms": {
+        "windows": {
+          "executable": "powershell.exe",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "if ($env:GH_TOKEN) { Write-Output 'GH_TOKEN is set for registered demo profile'; exit 0 } else { Write-Error 'GH_TOKEN is missing'; exit 2 }"
+          ]
+        },
+        "linux": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered demo profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        },
+        "macos": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered demo profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        }
+      },
+      "allowAdditionalArguments": false,
+      "allowedDynamicEnvironmentVariables": [],
+      "staticSecretBindings": {
+        "GH_TOKEN": "demo/prod/read/token"
+      }
+    },
+    "serverId": "demo",
+    "endpoint": "https://example.invalid",
+    "profileId": "read",
+    "credentialKind": "Bearer",
+    "permissions": [
+      "repo.read"
+    ],
+    "maxTtlSeconds": 600
+  },
+  {
+    "id": "demo/prod/write",
+    "displayName": "Demo Prod write",
+    "environment": "Prod",
+    "allowedOperations": [
+      "process.run"
+    ],
+    "allowedDeliveries": [
+      "ProcessEnv"
+    ],
+    "approvalMode": "Manual",
+    "processProfile": {
+      "platforms": {
+        "windows": {
+          "executable": "powershell.exe",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "if ($env:GH_TOKEN) { Write-Output 'GH_TOKEN is set for registered demo profile'; exit 0 } else { Write-Error 'GH_TOKEN is missing'; exit 2 }"
+          ]
+        },
+        "linux": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered demo profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        },
+        "macos": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered demo profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        }
+      },
+      "allowAdditionalArguments": false,
+      "allowedDynamicEnvironmentVariables": [],
+      "staticSecretBindings": {
+        "GH_TOKEN": "demo/prod/write/token"
+      }
+    },
+    "serverId": "demo",
+    "endpoint": "https://example.invalid",
+    "profileId": "write",
+    "credentialKind": "Bearer",
+    "permissions": [
+      "repo.write"
+    ],
+    "maxTtlSeconds": 600
+  }
+]

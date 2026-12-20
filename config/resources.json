@@ -1,0 +1,135 @@
+[
+  {
+    "id": "local/demo/env-check",
+    "displayName": "Local demo environment injection",
+    "environment": "LocalTest",
+    "allowedOperations": [
+      "process.run"
+    ],
+    "allowedDeliveries": [
+      "ProcessEnv"
+    ],
+    "approvalMode": "Auto",
+    "processProfile": {
+      "platforms": {
+        "windows": {
+          "executable": "powershell.exe",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "if ($env:DEMO_SECRET) { Write-Output 'DEMO_SECRET is set'; exit 0 } else { Write-Error 'DEMO_SECRET is missing'; exit 2 }"
+          ]
+        },
+        "linux": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$DEMO_SECRET\" ]; then echo \"DEMO_SECRET is set\"; exit 0; else echo \"DEMO_SECRET is missing\" >&2; exit 2; fi"
+          ]
+        },
+        "macos": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$DEMO_SECRET\" ]; then echo \"DEMO_SECRET is set\"; exit 0; else echo \"DEMO_SECRET is missing\" >&2; exit 2; fi"
+          ]
+        }
+      },
+      "allowAdditionalArguments": false,
+      "allowedDynamicEnvironmentVariables": [
+        "DEMO_SECRET"
+      ],
+      "staticSecretBindings": {}
+    }
+  },
+  {
+    "id": "ghes/dev/project-a",
+    "displayName": "GHES dev Project A",
+    "environment": "Dev",
+    "allowedOperations": [
+      "process.run"
+    ],
+    "allowedDeliveries": [
+      "ProcessEnv"
+    ],
+    "approvalMode": "Auto",
+    "processProfile": {
+      "platforms": {
+        "windows": {
+          "executable": "powershell.exe",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "if ($env:GH_TOKEN) { Write-Output 'GH_TOKEN is set for registered dev profile'; exit 0 } else { Write-Error 'GH_TOKEN is missing'; exit 2 }"
+          ]
+        },
+        "linux": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered dev profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        },
+        "macos": {
+          "executable": "/bin/sh",
+          "workingDirectory": null,
+          "fixedArguments": [
+            "-c",
+            "if [ -n \"$GH_TOKEN\" ]; then echo \"GH_TOKEN is set for registered dev profile\"; exit 0; else echo \"GH_TOKEN is missing\" >&2; exit 2; fi"
+          ]
+        }
+      },
+      "allowAdditionalArguments": false,
+      "allowedDynamicEnvironmentVariables": [],
+      "staticSecretBindings": {
+        "GH_TOKEN": "ghes/dev/project-a/token"
+      }
+    }
+  },
+  {
+    "id": "teamcity/staging/build-reader",
+    "displayName": "TeamCity staging build reader",
+    "environment": "Staging",
+    "allowedOperations": [
+      "build.read"
+    ],
+    "allowedDeliveries": [
+      "ApiConnector"
+    ],
+    "approvalMode": "Manual",
+    "processProfile": null
+  },
+  {
+    "id": "artifactory/prod/releases-reader",
+    "displayName": "Artifactory production releases reader",
+    "environment": "Prod",
+    "allowedOperations": [
+      "artifact.read"
+    ],
+    "allowedDeliveries": [
+      "ApiConnector"
+    ],
+    "approvalMode": "Manual",
+    "processProfile": null
+  },
+  {
+    "id": "ssh/prod/build-host-01",
+    "displayName": "Production build host 01",
+    "environment": "Prod",
+    "allowedOperations": [
+      "ssh.diagnostics"
+    ],
+    "allowedDeliveries": [
+      "SshBroker"
+    ],
+    "approvalMode": "Manual",
+    "processProfile": null
+  }
+]
