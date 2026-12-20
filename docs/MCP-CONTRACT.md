@@ -16,6 +16,10 @@ Call `broker_help` for schemas, examples and workflow. Help is available without
 
 Profiles describe environment, credential kind, declared permissions, delivery modes and version. Declared permissions do not independently verify provider scopes. Discovery never returns vault references or credential values. A profile that is unavailable to the caller cannot be looked up directly.
 
+## Typed credentials
+
+The unpaired help response includes a generic `credentialKinds` catalog. Each typed profile exposes its actual `credentialFields` including the target environment variable and optional flag. These fields are supplied by the broker after approval. Omit `secret_bindings` entirely for typed profiles. A null field list indicates legacy delivery. Only the administrative interface can import credentials. See [field mappings](CREDENTIALS.md).
+
 ## Session and approval
 
 `session_open` requires `project` and accepts `ttl_seconds` and `conversation_id`. The latter is an untrusted display label. The response includes `verifiedConversation`. A separately bound host conversation is required for reusable consent. An isolated host instance can use a dedicated token created through the admin CLI's `client bind <clientId> <conversationId>` command. A shared client token supports one-shot access only.

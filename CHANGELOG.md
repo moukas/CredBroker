@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0-rc.2
+
+- Store 11 typed credentials as complete encrypted records. Rotate related fields together.
+- Add typed dashboard imports, profile editing and MCP discovery of field names and delivery.
+- Check every delivered value in real processes after import and restart, including typed PowerShell objects.
+- Support isolated Windows named pipes for the project Codex demo.
+
 ## 0.3.0-rc.1
 
 - Add a Czech approval queue with live updates, environment filters, conflict feedback and a profile editor.

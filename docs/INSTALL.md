@@ -7,8 +7,8 @@ The package contains self-contained .NET executables for the selected OS and arc
 From the repository root, build a package for the target platform. Choose a new version for each build.
 
 ```powershell
-./scripts/packaging/package.ps1 -Destination ./artifacts -Version 0.3.0-rc.1 -Runtime win-x64
-./scripts/packaging/manage.ps1 -Action Install -Root "$HOME/CredentialBroker-app" -Package ./artifacts/0.3.0-rc.1
+./scripts/packaging/package.ps1 -Destination ./artifacts -Version 0.3.0-rc.2 -Runtime win-x64
+./scripts/packaging/manage.ps1 -Action Install -Root "$HOME/CredentialBroker-app" -Package ./artifacts/0.3.0-rc.2
 ```
 
 Supported runtime identifiers are `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64`. Build with the .NET SDK specified in `global.json`. Publishing may require access to runtime packs. Use a dedicated, user-private installation directory. The package is trusted executable code; verify its provenance before installing.
@@ -18,7 +18,7 @@ The package includes the process launcher in `BrokerHost/shim` and the PowerShel
 The package destination also contains `manage.ps1`. Copy it together with the version directory to use the installer without a source checkout.
 
 ```powershell
-./artifacts/manage.ps1 -Action Install -Root "$HOME/CredentialBroker-app" -Package ./artifacts/0.3.0-rc.1
+./artifacts/manage.ps1 -Action Install -Root "$HOME/CredentialBroker-app" -Package ./artifacts/0.3.0-rc.2
 ```
 
 The active version is recorded in `current`. Run the CLI or MCP executable from `versions/<version>/Cli` or `versions/<version>/Mcp` respectively. The installer seeds `config/resources.json` outside the version directories. The tray and broker wrapper use this registry by default. For a manually started broker, set `CB_RESOURCE_CONFIG` to its absolute path. An explicitly supplied value takes precedence.
@@ -44,11 +44,11 @@ Windows per-user startup is the preferred initial deployment. A machine service 
 Stop the running tray or broker and UI before switching versions. Publish a new package and install it against the same root. Existing versions and the vault remain in place.
 
 ```powershell
-./scripts/packaging/manage.ps1 -Action Install -Root "$HOME/CredentialBroker-app" -Package ./artifacts/0.3.0-rc.2
+./scripts/packaging/manage.ps1 -Action Install -Root "$HOME/CredentialBroker-app" -Package ./artifacts/0.3.0-rc.3
 ./scripts/packaging/manage.ps1 -Action Rollback -Root "$HOME/CredentialBroker-app"
 ```
 
-Use `-Version 0.3.0-rc.1` to select an installed version explicitly. Restart after switching. Rollback changes the executable pointer only. State and vault compatibility must be checked before running an older version; back up protected data using your platform's approved procedure.
+Use `-Version 0.3.0-rc.2` to select an installed version explicitly. Restart after switching. Rollback changes the executable pointer only. State and vault compatibility must be checked before running an older version; back up protected data using your platform's approved procedure.
 
 ## Uninstall
 

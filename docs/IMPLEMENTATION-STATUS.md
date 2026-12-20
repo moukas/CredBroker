@@ -1,4 +1,4 @@
-# Implementation status — v0.3.0-rc.1
+# Implementation status — v0.3.0-rc.2
 
 See [conversation binding and the host matrix](CONVERSATIONS.md), [PowerShell](POWERSHELL.md) and [installation](INSTALL.md).
 
@@ -16,7 +16,7 @@ See [conversation binding and the host matrix](CONVERSATIONS.md), [PowerShell](P
 | Grants | Implemented | Absolute expiry + revoke; ProcessEnv process grants are atomically consumed by one execution attempt |
 | Process leases | Implemented | Revoked/expired grant cancels managed execution |
 | Temporary secret generation | Implemented | Secure random, opaque reference, TTL |
-| Static secret import | Implemented | Admin CLI, interactive input only |
+| Static secret import | Implemented | Single-value CLI and dashboard import, typed UI import for [11 credential kinds](CREDENTIALS.md) |
 | Encrypted local vault | Implemented | AES-GCM + platform key protector |
 | Windows key protection | Implemented | DPAPI CurrentUser |
 | Linux key protection | Implemented | Secret Service via `secret-tool`; explicit passphrase fallback |

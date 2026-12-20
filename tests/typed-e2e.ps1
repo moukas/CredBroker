@@ -8,13 +8,24 @@ function New-TypedFixture {
     $cert = $req.CreateSelfSigned($now.AddMinutes(-1), $now.AddDays(1))
     try {
         $pfx = $cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12, $fakeSecret)
+        $ssh = $rsa.ExportRSAPrivateKeyPem()
+        $generator = Get-Command ssh-keygen -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($generator) {
+            $keyFile = Join-Path $homeDir 'synthetic_ed25519'
+            & $generator.Source -q -t ed25519 -N 'synthetic-fixture-only' -C 'test@example.invalid' -f $keyFile
+            Assert-E2E ($LASTEXITCODE -eq 0) 'Could not generate an isolated OpenSSH fixture.'
+            $ssh = [IO.File]::ReadAllText($keyFile)
+            Assert-E2E ($ssh.StartsWith('-----BEGIN OPENSSH PRIVATE KEY-----')) 'Unexpected OpenSSH fixture.'
+            Write-Host 'Testing native OpenSSH Ed25519 delivery'
+        }
         return [ordered]@{
             Token = @{ token = $fakeSecret }
             Password = @{ password = "  heslo-ž-$fakeSecret  " }
             UsernamePassword = @{ username = 'test-uživatel'; password = $fakeSecret }
             ApiKey = @{ apiKey = "api+$fakeSecret=" }
             ConnectionString = @{ connectionString = "Server=example.invalid;Password=$fakeSecret" }
-            SshPrivateKey = @{ privateKey = $rsa.ExportRSAPrivateKeyPem() }
+            SshPrivateKey = $(if ($generator) { @{ privateKey = $ssh; passphrase = 'synthetic-fixture-only' } }
+                else { @{ privateKey = $ssh } })
             Pfx = @{ pfxBase64 = [Convert]::ToBase64String($pfx); password = $fakeSecret }
             Pem = @{ certificate = $cert.ExportCertificatePem(); privateKey = $rsa.ExportPkcs8PrivateKeyPem() }
             OAuthClient = @{ clientId = 'client-test'; clientSecret = $fakeSecret }

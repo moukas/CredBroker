@@ -1,4 +1,4 @@
-# Credential Broker 0.3.0-rc.1
+# Credential Broker 0.3.0-rc.2
 
 Verze pro pilotní nasazení pod jedním důvěryhodným účtem. Pro první ověření použijte testovací token. Lokální web neověřuje fyzickou přítomnost člověka. Nepovolujte citlivou produkci v prohlížeči, který může ovládat agent.
 
@@ -8,7 +8,7 @@ Rozbalte celý ZIP do běžné složky a otevřete v ní PowerShell 7. Instalace
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA 'CredBroker-App'
-./manage.ps1 -Action Install -Root $root -Package ./0.3.0-rc.1
+./manage.ps1 -Action Install -Root $root -Package ./0.3.0-rc.2
 & "$root/tray.ps1" -Root $root
 ```
 
@@ -32,7 +32,7 @@ Rozbalte archiv na linuxový souborový systém. Pro instalátor použijte nativ
 
 ```powershell
 $root = Join-Path $HOME '.local/opt/credbroker'
-./manage.ps1 -Action Install -Root $root -Package ./0.3.0-rc.1
+./manage.ps1 -Action Install -Root $root -Package ./0.3.0-rc.2
 ```
 
 Dodejte správcovský token s alespoň 32 náhodnými znaky z chráněného zdroje prostředí brokeru, UI a CLI. Pro výchozí ochranu klíčů je potřeba odemčený Secret Service a `secret-tool`. Bez desktopu použijte `CB_KEY_PROTECTOR=passphrase` a chraňte `CB_VAULT_PASSPHRASE` samostatně. Neměňte způsob ochrany existujícího trezoru. Ve dvou terminálech spusťte:
@@ -49,6 +49,12 @@ v=$(cat "$root/current")
 ```
 
 Pro párování spusťte v dalším terminálu z adresáře verze `./Cli/CredentialBroker.Cli client pair codex-local`. Pro konverzaci použijte `client bind codex-local konkretni-id`. MCP program je `./Mcp/CredentialBroker.Mcp`.
+
+## Typované údaje
+
+V části **Trezor** zvolte typ a vyplňte jeho pole. V nastavení profilu přiřaďte typ a odkaz ze stejného záznamu. Při přechodu z jedné hodnoty založte nový odkaz a zkontrolujte názvy cílových proměnných. Postup a limity popisuje [přehled typů](CREDENTIALS.md).
+
+Před návratem ke starší aplikaci obnovte také kompatibilní registr bez typovaných vazeb. Starší verze nemusí nové položky registru rozpoznat.
 
 ## Ověření a provoz
 
