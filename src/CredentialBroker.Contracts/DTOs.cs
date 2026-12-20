@@ -55,7 +55,7 @@ public sealed record PendingRequestView(
     string? Reason,
     int RequestedTtlSeconds,
     DateTimeOffset CreatedAt, string? ConversationId = null, bool VerifiedConversation = false,
-    bool Reusable = false, string? Endpoint = null, string? ProfileId = null, string? Version = null, string? ScriptMode = null, string? Workload = null, string[]? Permissions = null);
+    bool Reusable = false, string? Endpoint = null, string? ProfileId = null, string? Version = null, string? ScriptMode = null, string? Workload = null, string[]? Permissions = null, string? SessionId = null, DateTimeOffset? Deadline = null);
 
 public sealed record ApproveRequestInput(string RequestId, int? TtlSeconds = null, string? Approver = null, bool Reusable = false);
 public sealed record DenyRequestInput(string RequestId, string? Reason = null, string? Approver = null);
@@ -84,4 +84,6 @@ public sealed record ClientView(string ClientId, DateTimeOffset PairedAt, string
 
 
 public sealed record RegistryDocument(string Revision, string Json);
-public sealed record AuditSummary(DateTimeOffset Timestamp, string EventType, string? ResourceId, string Decision);
+public sealed record AuditSummary(DateTimeOffset Timestamp, string EventType, string? ResourceId, string Decision, string? PrincipalId = null, string? RequestId = null, string? SessionId = null);
+
+public sealed record AdminSnapshot(IReadOnlyList<PendingRequestView> Pending, AccessInventory Access, IReadOnlyList<ResourceView> Profiles);

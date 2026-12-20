@@ -10,6 +10,15 @@ public sealed partial class BrokerRuntime
 
     private readonly SemaphoreSlim _editing = new(1, 1);
     private string? _rotating;
+    private readonly Dictionary<string, long> _credentialVersions = new(StringComparer.OrdinalIgnoreCase);
+    private long CredentialRevision(ResourceDefinition resource) => _credentialVersions.GetValueOrDefault(resource.Id);
+
+    // Take all three views under one lock so a concurrent decision cannot appear twice.
+    public AdminSnapshot Snapshot()
+    {
+        lock (_gate)
+            return new(ListPendingRequests(), Inventory(), ListResources());
+    }
 
     private void InvalidateLocked(Func<ResourceDefinition, bool> matches)
     {

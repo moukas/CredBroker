@@ -101,6 +101,7 @@ public sealed class RpcDispatcher
             "admin.audit" when _settings != null => Task.FromResult<object?>(_settings.Recent()),
             "admin.settings.save" when _settings != null => Box(_settings.SaveAsync(_runtime, Deserialize<RegistryDocument>(request.Payload), cancellationToken)),
             "admin.resources.list" => Task.FromResult<object?>(_runtime.ListResources()),
+            "admin.snapshot" => Task.FromResult<object?>(_runtime.Snapshot()),
             "admin.access.list" => Task.FromResult<object?>(_runtime.Inventory()),
             "admin.clients.list" => Task.FromResult<object?>(_clients.List()),
             "admin.conversation.bind" => Task.FromResult<object?>(_clients.Bind(request.PrincipalId, Deserialize<BindConversationInput>(request.Payload))),

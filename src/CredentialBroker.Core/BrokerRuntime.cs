@@ -103,12 +103,14 @@ public sealed partial class BrokerRuntime
     {
         SessionRecord session;
         ResourceDefinition resource;
+        long credentialRevision;
 
         lock (_gate)
         {
             session = GetSessionLocked(principalId, input.SessionId);
             resource = _resources.Find(input.ResourceId)
                 ?? throw new BrokerException("resource_not_found", $"Unknown resource '{input.ResourceId}'.");
+            credentialRevision = CredentialRevision(resource);
         }
 
         if (!Visible(resource, principalId))
@@ -190,6 +192,8 @@ public sealed partial class BrokerRuntime
 
             GetSessionLocked(principalId, input.SessionId);
             CheckVersion(request);
+            if (credentialRevision != CredentialRevision(resource))
+                throw new BrokerException("profile_changed", "A credential changed during the request. Retry with the current profile.");
             _requests.Add(request.Id, request);
             if (!string.IsNullOrWhiteSpace(input.IdempotencyKey))
                 _idempotency[ComputeIdempotencyKey(principalId, input.IdempotencyKey)] = request.Id;
@@ -268,7 +272,8 @@ public sealed partial class BrokerRuntime
                         r.RequestedTtlSeconds,
                         r.CreatedAt, _sessions[r.SessionId].ConversationId, _sessions[r.SessionId].VerifiedConversation,
                         r.Reusable, resource.Endpoint, resource.ProfileId ?? resource.Id, r.ProfileVersion, resource.ProcessProfile?.ScriptMode,
-                        Workload(resource.ProcessProfile), resource.Permissions);
+                        Workload(resource.ProcessProfile), resource.Permissions, r.SessionId,
+                        r.CredentialExpiry < _sessions[r.SessionId].ExpiresAt ? r.CredentialExpiry : _sessions[r.SessionId].ExpiresAt);
                 })
                 .ToArray();
         }
@@ -494,7 +499,12 @@ public sealed partial class BrokerRuntime
         }
         finally
         {
-            lock (_gate) _rotating = null;
+            lock (_gate)
+            {
+                foreach (var r in _resources.List().Where(r => r.ProcessProfile?.StaticSecretBindings.Values.Contains(input.Reference) == true))
+                    _credentialVersions[r.Id] = CredentialRevision(r) + 1;
+                _rotating = null;
+            }
             _editing.Release();
         }
 

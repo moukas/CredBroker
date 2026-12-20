@@ -37,6 +37,7 @@ var tests = new List<(string Name, Func<Task> Run)>
 
 AccessChecks.Register(tests);
 StorageChecks.Register(tests);
+ConcurrencyChecks.Register(tests);
 var failed = 0;
 foreach (var test in tests)
 {
