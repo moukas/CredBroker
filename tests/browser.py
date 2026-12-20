@@ -1,4 +1,5 @@
 """Use a fresh browser profile against the disposable e2e.ps1 instance only."""
+import os
 import re
 import sys
 
@@ -22,28 +23,75 @@ def main(url, action, identifier):
         response = page.goto(url)
         assert response.status == 200 and response.headers["cache-control"] == "no-store"
         assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
-        expect(page.get_by_role("heading", level=1)).to_have_text("Credential Broker")
+        expect(page.get_by_role("heading", level=1)).to_have_text("Žádosti o přístup")
+        if action == "revoke":
+            page.get_by_role("link", name="Přístupy", exact=True).click()
+            expect(page.locator("#access")).to_be_visible()
+        else:
+            expect(page.locator(".request")).to_have_count(6)
+            page.locator("#env").select_option("Sandbox")
+            expect(page.locator(".request:visible")).to_have_count(3)
+            page.locator("#env").select_option("")
+            page.locator("#order").click()
+            page.locator("#order").click()
+            page.locator(f'.request[data-id="{identifier}"]').click()
+            expect(page.locator(".detail:visible")).to_have_count(1)
+            page.locator("#search").fill("no_such_client")
+            expect(page.locator("#filtered")).to_be_visible()
+            page.locator("#clear").click()
+            page.locator(f'.request[data-id="{identifier}"]').click()
         for width in (1280, 390):
             page.set_viewport_size({"width": width, "height": 850})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+            if os.environ.get("CB_TEST_SCREENSHOTS"):
+                page.screenshot(path=f"artifacts/{action}-{width}.png", full_page=True)
         if action == "approve":
             form = page.locator(f'form[action="/approve/{identifier}"]')
-            expect(form.get_by_role("button", name="Approve once")).to_be_visible()
+            expect(form.get_by_role("button", name="Povolit jednou")).to_be_visible()
             form.get_by_role("spinbutton").fill("120")
-            button = form.get_by_role("button", name="Approve for conversation")
+            with page.expect_response(lambda r: r.url.endswith("/live")):
+                page.locator("#refresh").click()
+            expect(form.get_by_role("spinbutton")).to_have_value("120")
+            # A second approver opens the same request before the first decision.
+            other = browser.new_page()
+            other.set_default_timeout(10000)
+            other.add_init_script("window.setInterval = () => 0")
+            other.goto(url)
+            other.locator(f'.request[data-id="{identifier}"]').click()
+            other.locator(".deny:visible input[name=reason]").fill("stale decision")
+            button = form.get_by_role("button", name="Povolit pro konverzaci")
         elif action == "revoke":
             form = page.locator('form[action="/manage/revoke"]').filter(
                 has=page.locator(f'input[name=id][value="{identifier}"]')
             )
             form.get_by_role("checkbox").check()
-            button = form.get_by_role("button", name="Revoke access")
+            button = form.get_by_role("button", name="Odvolat přístup")
         else:
             raise ValueError("Unsupported action")
         with page.expect_response(lambda r: r.request.method == "POST") as submitted:
             button.click()
         post = submitted.value
-        assert post.status == 302, (post.status, post.request.headers.get("origin"), post.request.headers.get("sec-fetch-site"))
+        assert post.status == 204, (post.status, post.request.headers.get("origin"), post.request.headers.get("sec-fetch-site"))
         expect(form).to_have_count(0)
+        if action == "approve":
+            with other.expect_response(lambda r: r.request.method == "POST") as stale:
+                other.locator(".deny:visible button").click()
+            assert stale.value.status == 409
+            expect(other.locator("#feedback")).to_contain_text("již není aktuální")
+            expect(other.locator(".request")).to_have_count(5)
+            other.close()
+            expect(page.locator("#choose")).to_be_visible()
+            expect(page.locator(".request")).to_have_count(5)
+            page.locator(".request").first.click()
+            expect(page.locator(".detail:visible")).to_have_count(1)
+            page.locator("#menu").click()
+            page.locator('a[href="#profiles"]').first.click()
+            page.locator(".editProfile").first.click()
+            expect(page.locator("#resource")).to_have_value("sandbox/read")
+            page.locator('#profileEditor input[name="display"]').fill("Testovací název")
+            page.locator("#profileEditor button").click()
+            expect(page.locator("#changes")).to_contain_text("sandbox/read")
+            assert "Testovací název" in page.locator("textarea").input_value()
         assert not errors, errors
         browser.close()
         print(f"PASS browser {action} at mobile and desktop widths")

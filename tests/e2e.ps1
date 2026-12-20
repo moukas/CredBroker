@@ -211,6 +211,28 @@ try {
     $requestArgs = @{ session_id = $sessionA.sessionId; resource_id = 'prod/read'; operations = @('process.run','read'); requested_ttl_seconds = 300; delivery = 'ProcessEnv'; reusable = $true }
     $request = Invoke-E2EMcp $mcpA 'access_request' $requestArgs
     Assert-E2E ($request.state -eq 'Pending') 'Production request did not await approval.'
+    if ($Browser) {
+        # Dispatch a burst of independent requests over parallel MCP transports.
+        $agents = @(foreach ($n in 1..5) { Start-E2EProcess 'CredentialBroker.Mcp' $b.clientToken })
+        for ($i = 0; $i -lt $agents.Count; $i++) {
+            $inputData = $requestArgs.Clone()
+            $inputData.session_id = $sessionB.sessionId
+            $inputData.reason = "Kontrola oprávnění $i"
+            $inputData.resource_id = @("sandbox/read", "prod/write")[$i % 2]
+            $inputData.operations = @("process.run")
+            $packet = @{ jsonrpc = '2.0'; id = $i; method = 'tools/call'; params = @{ name = 'access_request'; arguments = $inputData } }
+            $agents[$i].StandardInput.WriteLine(($packet | ConvertTo-Json -Depth 20 -Compress))
+            $agents[$i].StandardInput.Flush()
+        }
+        foreach ($agent in $agents) {
+            $read = $agent.StandardOutput.ReadLineAsync()
+            Assert-E2E ($read.Wait(15000)) 'Concurrent MCP timeout.'
+            $result = ($read.Result | ConvertFrom-Json).result.content[0].text | ConvertFrom-Json
+            Assert-E2E ($result.state -eq 'Pending') 'Concurrent request was lost.'
+        }
+        $pending = Invoke-RestMethod "$uiUrl/api/pending"
+        Assert-E2E (@($pending.requestId | Sort-Object -Unique).Count -eq 6) 'Expected six distinct pending requests.'
+    }
     $page = Invoke-WebRequest "$uiUrl/" -WebSession $uiSession
     $csrf = [regex]::Match($page.Content, 'name="csrf"\s+value="([^"]+)"').Groups[1].Value
     if (!$csrf) { $csrf = [regex]::Match($page.Content, "name='csrf'\s+value='([^']+)'").Groups[1].Value }
