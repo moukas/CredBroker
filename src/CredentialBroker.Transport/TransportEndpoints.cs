@@ -19,9 +19,13 @@ public static class TransportEndpoints
     private static LocalTransportEndpoint Resolve(string home, bool admin)
     {
         if (OperatingSystem.IsWindows())
-            return new LocalTransportEndpoint(
-                LocalTransportKind.NamedPipe,
-                admin ? "credential-broker-admin-v2" : "credential-broker-v2");
+        {
+            var prefix = admin ? "credential-broker-admin-v2" : "credential-broker-v2";
+            var instance = Environment.GetEnvironmentVariable("CB_PIPE_INSTANCE");
+            if (!string.IsNullOrEmpty(instance))
+                prefix += "-" + Guid.ParseExact(instance, "N").ToString("N");
+            return new LocalTransportEndpoint(LocalTransportKind.NamedPipe, prefix);
+        }
 
         var configured = Environment.GetEnvironmentVariable("CB_RUNTIME_DIR");
         var baseDir = !string.IsNullOrWhiteSpace(configured)

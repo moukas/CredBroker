@@ -13,4 +13,5 @@ data/
 secrets*.json
 masterkey.dpapi
 masterkey.wrap
+.codex/config.toml
 passphrase.salt
