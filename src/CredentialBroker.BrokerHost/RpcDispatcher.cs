@@ -119,6 +119,8 @@ public sealed class RpcDispatcher
                 request.PrincipalId,
                 Deserialize<PairClientInput>(request.Payload))),
             "admin.client.revoke" => RevokeClientAsync(request.Payload, cancellationToken),
+            "admin.credential.put" => Box(_runtime.PutCredentialAsync(
+                Deserialize<CredentialPutInput>(request.Payload), cancellationToken)),
             "admin.secret.put" => Box(_runtime.PutSecretAsync(
                 Deserialize<SecretPutInput>(request.Payload),
                 cancellationToken)),

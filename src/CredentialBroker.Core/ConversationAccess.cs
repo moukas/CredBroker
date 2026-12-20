@@ -82,7 +82,7 @@ public sealed partial class BrokerRuntime
     private ResourceDefinition CheckVersion(AccessRequestRecord request)
     {
         if (!CurrentVersion(request) || (_rotating != null &&
-            _resources.Find(request.ResourceId)?.ProcessProfile?.StaticSecretBindings.Values.Contains(_rotating) == true))
+            _resources.Find(request.ResourceId)?.ProcessProfile?.References().Contains(_rotating) == true))
             throw new BrokerException("profile_changed", "Request a new decision for the current profile.");
         return _resources.Find(request.ResourceId)!;
     }

@@ -11,6 +11,10 @@ public static class McpToolCatalog
         "Conversation labels are untrusted. Reusable consent requires a separately bound host conversation; otherwise request one-shot access. " +
         "The broker supports Windows, macOS and Linux. Process execution requires a launch configuration for the current platform. " +
         "Check allowed operations and deliveries in the profile. Pending requests require approval; expired or denied access requires a new request. " +
+        "For typed profiles inspect credentialKind and credentialFields. The broker supplies present fields automatically. " +
+        "Use process_run with no secret_bindings for these profiles. Never submit credential values. " +
+        "PFX is Base64, PEM and JSON are text. OAuth token refresh is handled by the workload. " +
+        "Pinned PowerShell scripts consume Get-CBToken (SecureString) or Get-CBCredential (PSCredential) according to scriptMode. " +
         "Secrets and vault references are never returned by discovery. MCP cannot approve access or administer the broker.";
 
     public static object Examples => new

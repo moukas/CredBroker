@@ -55,7 +55,7 @@ public sealed record PendingRequestView(
     string? Reason,
     int RequestedTtlSeconds,
     DateTimeOffset CreatedAt, string? ConversationId = null, bool VerifiedConversation = false,
-    bool Reusable = false, string? Endpoint = null, string? ProfileId = null, string? Version = null, string? ScriptMode = null, string? Workload = null, string[]? Permissions = null, string? SessionId = null, DateTimeOffset? Deadline = null);
+    bool Reusable = false, string? Endpoint = null, string? ProfileId = null, string? Version = null, string? ScriptMode = null, string? Workload = null, string[]? Permissions = null, string? SessionId = null, DateTimeOffset? Deadline = null, string? CredentialKind = null, string[]? EnvironmentVariables = null);
 
 public sealed record ApproveRequestInput(string RequestId, int? TtlSeconds = null, string? Approver = null, bool Reusable = false);
 public sealed record DenyRequestInput(string RequestId, string? Reason = null, string? Approver = null);
@@ -75,7 +75,7 @@ public sealed record ResourceView(
     ApprovalMode ApprovalMode,
     bool ProcessExecutionImplemented,
     string ServerId = "", string Endpoint = "", string ProfileId = "", string CredentialKind = "",
-    string[]? Permissions = null, string? EnvironmentVariable = null, string Version = "", string? ScriptMode = null, int? MaxTtlSeconds = null);
+    string[]? Permissions = null, string? EnvironmentVariable = null, string Version = "", string? ScriptMode = null, int? MaxTtlSeconds = null, CredentialField[]? CredentialFields = null);
 
 public sealed record BindConversationInput(string ClientId, string ConversationId);
 public sealed record AccessInventory(SessionRecord[] Sessions, GrantRecord[] Grants, ExecutionSummary[] Executions);

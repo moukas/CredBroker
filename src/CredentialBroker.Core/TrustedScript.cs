@@ -14,7 +14,7 @@ public static class TrustedScript
         };
         var args = launch.FixedArguments;
         if (profile.AllowAdditionalArguments || profile.AllowedDynamicEnvironmentVariables.Count != 0 ||
-            !required.ToHashSet(StringComparer.Ordinal).SetEquals(profile.StaticSecretBindings.Keys) ||
+            (profile.CredentialReference == null && !required.ToHashSet(StringComparer.Ordinal).SetEquals(profile.StaticSecretBindings.Keys)) ||
             launch.ScriptSha256 is not { Length: 64 } hash || !hash.All(Uri.IsHexDigit) ||
             args.Count != 4 || !args.Take(3).SequenceEqual(["-NoProfile", "-NonInteractive", "-File"]) ||
             !args[3].EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) ||

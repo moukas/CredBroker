@@ -25,6 +25,7 @@
       "additionalProperties": false,
       "required": ["platforms"],
       "properties": {
+        "credentialReference": { "type": ["string", "null"], "minLength": 1 },
         "scriptMode": { "enum": ["Token", "Credential", null] },
         "platforms": {
           "type": "object",

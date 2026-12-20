@@ -53,6 +53,7 @@ public sealed class JsonResourceRegistry : IResourceRegistry
 
             if (r.ProcessProfile is { } profile)
             {
+                TypedCredentials.ValidateProfile(r);
                 if (profile.Platforms.Count == 0)
                     throw new InvalidOperationException($"Resource '{r.Id}' process profile has no platform launch definitions.");
 

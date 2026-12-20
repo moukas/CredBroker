@@ -38,6 +38,7 @@ var tests = new List<(string Name, Func<Task> Run)>
 AccessChecks.Register(tests);
 StorageChecks.Register(tests);
 ConcurrencyChecks.Register(tests);
+TypedCredentialChecks.Register(tests);
 var failed = 0;
 foreach (var test in tests)
 {
@@ -460,6 +461,11 @@ static async Task TrustedPowerShellScripts()
     {
         var path = Path.Combine(dir, "approved.ps1");
         var module = Path.Combine(AppContext.BaseDirectory, "CredBroker.psm1").Replace("'", "''");
+        static string Digest(string value) => Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+        var tokenHash = Digest("synthetic-demo-token");
+        var userHash = Digest("synthetic-demo-user");
+        var passwordHash = Digest("synthetic-demo-password");
         await File.WriteAllTextAsync(path, $$"""
             $ErrorActionPreference = 'Stop'
             Import-Module '{{module}}'
@@ -469,6 +475,19 @@ static async Task TrustedPowerShellScripts()
             if ($env:CB_SCRIPT_MODE -or $env:CB_SCRIPT_PASSWORD -or $env:CB_SCRIPT_TOKEN -or $env:CB_SCRIPT_USERNAME) {
                 throw 'Script environment was not cleared.'
             }
+            function Get-Digest([string]$text) {
+                [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))
+            }
+            if ($env:CB_SCRIPT_MODE) { throw 'Script mode was not cleared.' }
+            if ($value -is [Security.SecureString]) {
+                $plain = [Net.NetworkCredential]::new('', $value).Password
+                if ((Get-Digest $plain) -ne '{{tokenHash}}') { throw 'Token value mismatch.' }
+            } elseif ($value -is [Management.Automation.PSCredential]) {
+                if ((Get-Digest $value.UserName) -ne '{{userHash}}' -or
+                    (Get-Digest ($value.GetNetworkCredential().Password)) -ne '{{passwordHash}}') {
+                    throw 'Credential value mismatch.'
+                }
+            } else { throw 'Unexpected credential type.' }
             $value.GetType().FullName
             """);
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(path)));

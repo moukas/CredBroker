@@ -59,10 +59,14 @@ public sealed partial class BrokerRuntime
                 r.ProcessProfile?.ScriptMode != null ? ApprovalMode.Manual : r.ApprovalMode,
                 r.ProcessProfile is { } profile && SupportsPlatform(profile), r.ServerId ?? r.Id.Split('/')[0], r.Endpoint ?? "",
                 r.ProfileId ?? r.Id, r.CredentialKind, r.Permissions,
-                r.ProcessProfile?.StaticSecretBindings.Keys.FirstOrDefault() ??
-                r.ProcessProfile?.AllowedDynamicEnvironmentVariables.FirstOrDefault(), VersionOf(r), r.ProcessProfile?.ScriptMode, r.MaxTtlSeconds))
+                DeliveryFields(r)?.First().EnvironmentVariable ?? r.ProcessProfile?.StaticSecretBindings.Keys.FirstOrDefault() ??
+                r.ProcessProfile?.AllowedDynamicEnvironmentVariables.FirstOrDefault(), VersionOf(r), r.ProcessProfile?.ScriptMode, r.MaxTtlSeconds, DeliveryFields(r)))
             .ToArray();
     }
+
+    private static CredentialField[]? DeliveryFields(ResourceDefinition r) =>
+        r.ProcessProfile?.CredentialReference == null ? null :
+            CredentialCatalog.DeliveryFields(r.CredentialKind, r.ProcessProfile.ScriptMode);
 
     public async Task<OpenSessionOutput> OpenSessionAsync(
         string principalId,
@@ -147,9 +151,11 @@ public sealed partial class BrokerRuntime
         DateTimeOffset? credentialExpiry = null;
         if (resource.ProcessProfile != null)
         {
-            foreach (var reference in resource.ProcessProfile.StaticSecretBindings.Values)
+            TypedCredentials.ValidateProfile(resource);
+            foreach (var reference in resource.ProcessProfile.References())
             {
                 var metadata = await _secrets.GetMetadataAsync(reference, cancellationToken);
+                TypedCredentials.CheckMetadata(resource, metadata);
                 if (metadata?.ExpiresAt is { } expiry && (credentialExpiry == null || credentialExpiry > expiry))
                     credentialExpiry = expiry;
             }
@@ -273,7 +279,9 @@ public sealed partial class BrokerRuntime
                         r.CreatedAt, _sessions[r.SessionId].ConversationId, _sessions[r.SessionId].VerifiedConversation,
                         r.Reusable, resource.Endpoint, resource.ProfileId ?? resource.Id, r.ProfileVersion, resource.ProcessProfile?.ScriptMode,
                         Workload(resource.ProcessProfile), resource.Permissions, r.SessionId,
-                        r.CredentialExpiry < _sessions[r.SessionId].ExpiresAt ? r.CredentialExpiry : _sessions[r.SessionId].ExpiresAt);
+                        r.CredentialExpiry < _sessions[r.SessionId].ExpiresAt ? r.CredentialExpiry : _sessions[r.SessionId].ExpiresAt, resource.CredentialKind,
+                        DeliveryFields(resource)?.Select(f => f.EnvironmentVariable).ToArray() ??
+                        resource.ProcessProfile?.StaticSecretBindings.Keys.Concat(resource.ProcessProfile.AllowedDynamicEnvironmentVariables).ToArray());
                 })
                 .ToArray();
         }
@@ -470,9 +478,14 @@ public sealed partial class BrokerRuntime
         return new SecretGenerateOutput(reference, expires);
     }
 
-    public async Task<SimpleStatusOutput> PutSecretAsync(
-        SecretPutInput input,
-        CancellationToken cancellationToken = default)
+    public Task<SimpleStatusOutput> PutSecretAsync(SecretPutInput input, CancellationToken cancellationToken = default) =>
+        StoreAsync(input, "imported", cancellationToken);
+
+    public Task<SimpleStatusOutput> PutCredentialAsync(CredentialPutInput input, CancellationToken cancellationToken = default) =>
+        StoreAsync(new SecretPutInput(input.Reference, TypedCredentials.Encode(input), input.OwnerProject, input.TtlSeconds),
+            TypedCredentials.Prefix + input.CredentialKind, cancellationToken);
+
+    private async Task<SimpleStatusOutput> StoreAsync(SecretPutInput input, string kind, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input.Reference) || input.Reference.Contains('\n') || input.Reference.Contains('\r'))
             throw new BrokerException("invalid_secret_reference", "Invalid secret reference.");
@@ -491,17 +504,23 @@ public sealed partial class BrokerRuntime
         {
             lock (_gate)
             {
+                foreach (var resource in _resources.List().Where(r => r.ProcessProfile?.References().Contains(input.Reference) == true))
+                {
+                    var expected = resource.ProcessProfile!.CredentialReference == null ? "imported"
+                        : TypedCredentials.Prefix + resource.CredentialKind;
+                    if (kind != expected) throw TypedCredentials.Mismatch();
+                }
                 _rotating = input.Reference;
-                InvalidateLocked(r => r.ProcessProfile?.StaticSecretBindings.Values.Contains(input.Reference) == true);
+                InvalidateLocked(r => r.ProcessProfile?.References().Contains(input.Reference) == true);
             }
-            await _secrets.PutAsync(new SecretMetadata(input.Reference, input.OwnerProject, null, now, expires, "imported"),
+            await _secrets.PutAsync(new SecretMetadata(input.Reference, input.OwnerProject, null, now, expires, kind),
                 input.Value, cancellationToken);
         }
         finally
         {
             lock (_gate)
             {
-                foreach (var r in _resources.List().Where(r => r.ProcessProfile?.StaticSecretBindings.Values.Contains(input.Reference) == true))
+                foreach (var r in _resources.List().Where(r => r.ProcessProfile?.References().Contains(input.Reference) == true))
                     _credentialVersions[r.Id] = CredentialRevision(r) + 1;
                 _rotating = null;
             }
@@ -757,9 +776,12 @@ public sealed partial class BrokerRuntime
                 env["CB_SCRIPT_MODE"] = mode;
             }
 
-            foreach (var staticBinding in profile.StaticSecretBindings)
+            var bindings = profile.CredentialReference is { } typedReference
+                ? new Dictionary<string, string> { [""] = typedReference } : profile.StaticSecretBindings;
+            foreach (var staticBinding in bindings)
             {
                 var metadata = await _secrets.GetMetadataAsync(staticBinding.Value, linked.Token);
+                TypedCredentials.CheckMetadata(resource, metadata);
                 if (metadata?.ExpiresAt is { } deadline)
                 {
                     var remaining = deadline - UtcNow();
@@ -771,8 +793,26 @@ public sealed partial class BrokerRuntime
                     }
                 }
                 var value = await _secrets.ResolveAsync(staticBinding.Value, linked.Token);
-                env[staticBinding.Key] = value;
-                secretValues.Add(value);
+                if (DeliveryFields(resource) is { } fields)
+                {
+                    var values = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(value)
+                        ?? throw TypedCredentials.Mismatch();
+                    foreach (var field in fields)
+                    {
+                        if (!values.TryGetValue(field.Name, out var item))
+                        {
+                            if (field.Optional) continue;
+                            throw TypedCredentials.Mismatch();
+                        }
+                        env.Add(field.EnvironmentVariable, item);
+                        secretValues.Add(item);
+                    }
+                }
+                else
+                {
+                    env[staticBinding.Key] = value;
+                    secretValues.Add(value);
+                }
             }
 
             if (input.SecretBindings is not null)

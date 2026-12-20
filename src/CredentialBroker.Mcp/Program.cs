@@ -35,7 +35,7 @@ while ((line = await Console.In.ReadLineAsync()) is not null)
             {
                 protocolVersion = "2025-11-25",
                 capabilities = new { tools = new { listChanged = false } },
-                serverInfo = new { name = "credential-broker-prototype", version = "0.3.0-rc.1" },
+                serverInfo = new { name = "credential-broker-prototype", version = "0.3.0-rc.2" },
                 instructions = McpToolCatalog.Instructions
             },
             "tools/list" => new { tools = McpToolCatalog.Tools },
@@ -85,7 +85,7 @@ static async Task<object> HandleToolCallAsync(
 
     object value = name switch
     {
-        "broker_help" => new { instructions = McpToolCatalog.Instructions, tools = McpToolCatalog.Tools, examples = McpToolCatalog.Examples },
+        "broker_help" => new { instructions = McpToolCatalog.Instructions, tools = McpToolCatalog.Tools, examples = McpToolCatalog.Examples, credentialKinds = CredentialCatalog.Kinds },
 
         "servers_list" => (await broker.CallAsync<List<ResourceView>>("resources.list"))
             .GroupBy(r => r.ServerId)

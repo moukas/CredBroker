@@ -66,6 +66,11 @@ public sealed record ProcessLaunchDefinition
 
 public sealed record ProcessProfileDefinition
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CredentialReference { get; init; }
+    public IEnumerable<string> References() => CredentialReference is { } reference
+        ? [reference] : StaticSecretBindings.Values;
+
     public string? ScriptMode { get; init; }
     // Keys: windows, linux, macos, default. This keeps resource policy platform-neutral.
     public IReadOnlyDictionary<string, ProcessLaunchDefinition> Platforms { get; init; } =
