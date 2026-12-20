@@ -1,11 +1,18 @@
-# Validation — v0.3 preview, 2026-12-20
+# Validation — v0.3.0-rc.1, 2026-12-20
 
 | Local environment | Release build | Automated scenarios | End-to-end vault modes |
 |---|---|---|---|
-| Windows x64, SDK 10.0.401, PowerShell 7.7.0 | 0 warnings, 0 errors | 53/53 | DPAPI and passphrase |
-| Ubuntu 24.04 x64 under WSL2, SDK 10.0.115, PowerShell 7.7.1 | 0 warnings, 0 errors | 52/52 | GNOME Secret Service and passphrase |
+| Windows x64, SDK 10.0.401, PowerShell 7.7.0 | 0 warnings, 0 errors | 60/60 | DPAPI and passphrase |
+| Ubuntu 24.04 x64 under WSL2, SDK 10.0.115, PowerShell 7.7.1 | 0 warnings, 0 errors | 59/59 | GNOME Secret Service and passphrase |
 
 The extra Windows scenario exercises DPAPI. PowerShell is mandatory for the suite. Tests use synthetic data, temporary broker homes and temporary registry copies. WSL builds run from the Linux filesystem in a private copy without Windows bin/obj directories.
+
+## Release candidate checks
+
+- The in-process suite sent 96 requests from 24 clients sharing one retry key. Each client received one distinct grant. Another test submitted 32 conflicting retries and accepted exactly one payload variant. A single session exercised 64 independent grants and executions with a test runner.
+- Tests pause metadata lookup during rotation and check release, expiry and client revocation during execution. Unaffected clients retain their grants.
+- The [Edge review](docs/UX-REVIEW.md) used six pending requests. Two tabs attempted opposing decisions on the same request. The stale submission received HTTP 409 and the next request remained untouched.
+- Both self-contained x64 packages passed the installation suite. Windows also exercised tray startup and health checks in check mode. Interactive pairing from the notification area remains a manual check.
 
 ## Findings and coverage
 

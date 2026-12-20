@@ -1,4 +1,6 @@
-# Credential Broker for LLM Agents — v0.3.0 preview
+# Credential Broker for LLM Agents — v0.3.0-rc.1
+
+[Nasazení na Windows a Linuxu](docs/NASAZENI.md) · [Rozhraní a UX review](docs/UX-REVIEW.md) · [Výsledky testů](VALIDATION.md)
 
 Multiplatform foundation for a local credential broker that lets LLM agents use credentials without returning plaintext secrets into the model context.
 

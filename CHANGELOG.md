@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0-rc.1
+
+- Add a Czech approval queue with live updates, environment filters, conflict feedback and a profile editor.
+- Reject stale credential reads during rotation and test concurrent requests, revocation and expiry.
+- Add Windows tray pairing, per-run administration tokens and a persistent installation registry.
+- Verify Windows and Linux x64 package upgrades and rollback. See [deployment](docs/NASAZENI.md).
+
 ## 0.3.0 preview
 
 - Add per-conversation credentials for isolated MCP processes and a one-use fallback for shared clients.

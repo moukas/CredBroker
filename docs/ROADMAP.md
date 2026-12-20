@@ -2,9 +2,9 @@
 
 Windows is the primary development and release platform. Keep macOS and Linux in CI from the first change. Release numbers below are proposed targets. M0–M5 describe workstreams. See the [plan review](PLAN-REVIEW.md) for risks and release decisions and [implementation status](IMPLEMENTATION-STATUS.md) for shipped behavior.
 
-## Preview checkpoint
+## 0.3.0-rc.1 checkpoint
 
-The Windows preview implements the dedicated-token path, filtered MCP discovery, versioned registry editing, approval dashboard, process delivery, PowerShell module and per-user packaging. See [validation](../VALIDATION.md) for tested scope. The remaining M1 work includes independent human approval, native host conversation attestation, workspace identity and stronger platform containment. Ubuntu x64 passed under WSL2. Native macOS, Linux desktop login and sign-in startup validation remain open. M2–M5 remain future work.
+The release candidate for Windows and Linux x64 implements the dedicated-token path, filtered MCP discovery, versioned registry editing, approval dashboard, process delivery, PowerShell module and per-user packaging. See [validation](../VALIDATION.md) for tested scope. The remaining M1 work includes independent human approval, native host conversation attestation, workspace identity and stronger platform containment. Ubuntu x64 passed under WSL2. Native macOS, Linux desktop login and sign-in startup validation remain open. M2–M5 remain future work.
 
 ## Release sequence
 

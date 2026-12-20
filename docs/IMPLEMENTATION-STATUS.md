@@ -1,4 +1,4 @@
-# Implementation status — v0.3 preview
+# Implementation status — v0.3.0-rc.1
 
 See [conversation binding and the host matrix](CONVERSATIONS.md), [PowerShell](POWERSHELL.md) and [installation](INSTALL.md).
 
@@ -33,7 +33,7 @@ See [conversation binding and the host matrix](CONVERSATIONS.md), [PowerShell](P
 | Output bounding/redaction | Implemented | 256 KiB per stream + exact-value redaction |
 | Audit | Implemented | JSONL metadata |
 | MCP stdio adapter | Implemented | Minimal JSON-RPC subset; self-describing tools and filtered discovery, no secret getter or approval tool |
-| Approval UI | Implemented | Loopback dashboard, approval, revoke, clients, vault import, audit, opt-in JSON editor |
+| Approval UI | Implemented | Czech live queue, approval, revoke, clients, vault import, audit, opt-in profile forms and JSON editor |
 | Cross-platform CI definition | Implemented | Windows/Ubuntu/macOS GitHub Actions matrix |
 | Process containment | Partially implemented | Windows kill-on-close Job Object assigned before target launch data; Linux/macOS process groups; cgroups, macOS sandbox and separate identity remain TODO |
 | Persistent sessions and requests | Implemented as a bounded JSON snapshot | Unexpired ordinary sessions and version-matched pending requests survive restart; approved requests become Cancelled and grants/executions are never restored; reasons and raw idempotency keys are omitted |
