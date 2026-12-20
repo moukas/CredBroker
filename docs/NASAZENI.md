@@ -1,0 +1,60 @@
+# Credential Broker 0.3.0-rc.1
+
+Verze pro pilotní nasazení pod jedním důvěryhodným účtem. Pro první ověření použijte testovací token. Lokální web neověřuje fyzickou přítomnost člověka. Nepovolujte citlivou produkci v prohlížeči, který může ovládat agent.
+
+## Windows x64
+
+Rozbalte celý ZIP do běžné složky a otevřete v ní PowerShell 7. Instalace je uživatelská. Balíček obsahuje vlastní .NET runtime.
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA 'CredBroker-App'
+./manage.ps1 -Action Install -Root $root -Package ./0.3.0-rc.1
+& "$root/tray.ps1" -Root $root
+```
+
+1. V oznamovací oblasti otevřete nabídku **Credential Broker → Otevřít správu**. Adresa je [127.0.0.1:17643](http://127.0.0.1:17643/). Při kolizi portu nastavte před spuštěním proměnnou `CB_UI_PORT`.
+2. V nabídce ikony vyberte **Spárovat klienta nebo konverzaci**. Zadejte například `codex-local`. Pro první párování nechte ID konverzace prázdné.
+3. Ve správci tajných údajů hostitele MCP nastavte `CB_CLIENT_ID` a jednou zobrazený `CB_CLIENT_TOKEN`. Nikdy je nevkládejte do chatu. Ztracený token nahradíte zrušením párování v sekci **Klienti** a novým párováním.
+4. MCP host má spouštět program uvedený níže přes stdio. Po aktualizaci ověřte cestu nové verze.
+
+```powershell
+$version = (Get-Content "$root/current" -Raw).Trim()
+Join-Path $root "versions/$version/Mcp/CredentialBroker.Mcp.exe"
+```
+
+**Jednorázový přístup** funguje se sdílenou instancí MCP. Pro opakovaný přístup otevřete párování znovu, zadejte stejné ID klienta a nové ID konverzace. Výsledek předejte jen její samostatné instanci MCP. Pokud hostitel token sdílí mezi chaty, používejte jen jednorázová oprávnění. Vyhrazený token skončí nejpozději za 24 hodin nebo restartem brokeru.
+
+Tray vytváří dočasný administrátorský token pro své procesy. Pro samostatnou administraci přes CLI dodejte stejný chráněný `CB_ADMIN_TOKEN` před startem tray i CLI. Nesmí jej zdědit MCP. Pro volitelné spouštění při přihlášení přidejte při první instalaci parametr `-Startup`. Automatické přihlášení není součástí ověření balíčku.
+
+## Linux x64
+
+Rozbalte archiv na linuxový souborový systém. Pro instalátor použijte nativní PowerShell 7. Příklad v PowerShellu:
+
+```powershell
+$root = Join-Path $HOME '.local/opt/credbroker'
+./manage.ps1 -Action Install -Root $root -Package ./0.3.0-rc.1
+```
+
+Dodejte správcovský token s alespoň 32 náhodnými znaky z chráněného zdroje prostředí brokeru, UI a CLI. Pro výchozí ochranu klíčů je potřeba odemčený Secret Service a `secret-tool`. Bez desktopu použijte `CB_KEY_PROTECTOR=passphrase` a chraňte `CB_VAULT_PASSPHRASE` samostatně. Neměňte způsob ochrany existujícího trezoru. Ve dvou terminálech spusťte:
+
+```bash
+root="$HOME/.local/opt/credbroker"
+sh "$root/broker.sh"
+```
+
+```bash
+root="$HOME/.local/opt/credbroker"
+v=$(cat "$root/current")
+"$root/versions/$v/ApprovalUi/CredentialBroker.ApprovalUi"
+```
+
+Pro párování spusťte v dalším terminálu z adresáře verze `./Cli/CredentialBroker.Cli client pair codex-local`. Pro konverzaci použijte `client bind codex-local konkretni-id`. MCP program je `./Mcp/CredentialBroker.Mcp`.
+
+## Ověření a provoz
+
+- Začněte nástrojem `broker_help`. Ověřte `profiles_list`, `session_open`, `secret_generate` a `access_request` pro `local/demo/env-check` s operací `process.run` a předáním `ProcessEnv`. Při `process_run` spojte vrácený odkaz s proměnnou `DEMO_SECRET`. Výstup `execution_status` má potvrdit přítomnost hodnoty. Poté uzavřete relaci přes `session_close`.
+- Výchozí registr obsahuje ukázky. Před nasazením zkontrolujte spouštěné programy, jejich argumenty, seznam povolených klientů a skutečná oprávnění tokenů u poskytovatele. Prázdný seznam klientů zpřístupňuje profil všem spárovaným klientům.
+- Profily jsou v `config/resources.json` v kořeni instalace. Při ruční změně souboru restartujte broker. Webové úpravy jsou volitelné. Na důvěryhodném počítači nastavte před startem `CB_EDIT_REGISTRY=1`. Změny v části **Nastavení** připravte a následně potvrďte. Rozšířený JSON umožňuje měnit i příkazy. Hodnoty tokenů patří pouze do **Trezoru**.
+- Při výměně tokenu odvolejte také starý token u poskytovatele. Odvolání v brokeru zastavuje spravovanou práci, nemůže zneplatnit dříve zkopírovanou hodnotu.
+- Před aktualizací ukončete tray nebo obě služby. Zachovejte zálohu registru a dat brokeru. Nainstalujte novou verzi do stejného kořene. Pro návrat k předchozím binárním souborům použijte `./manage.ps1 -Action Rollback -Root $root`. Konfigurace ani trezor se tím nevracejí.
+- Odinstalace přes `./manage.ps1 -Action Uninstall -Root $root -ConfirmRemoval` ponechá konfiguraci a data. Uživatelský trezor se standardně nachází pod `%LOCALAPPDATA%/CredentialBroker` nebo `~/.local/share/credential-broker`. Vlastní umístění určuje `CB_HOME`.

@@ -20,5 +20,6 @@ foreach ($component in @('BrokerHost','ApprovalUi','Cli','Mcp')) {
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed for the process shim.' }
 Copy-Item -LiteralPath (Join-Path $root 'scripts/CredBroker') -Destination (Join-Path $target 'CredBroker') -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime') -Destination (Join-Path $target 'runtime') -Recurse
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'manage.ps1') -Destination (Join-Path ([IO.Path]::GetFullPath($Destination)) 'manage.ps1') -Force
 Set-Content -LiteralPath (Join-Path $target 'package-version.txt') -Value $Version -Encoding utf8NoBOM
 Set-Content -LiteralPath (Join-Path $target 'package-runtime.txt') -Value $Runtime -Encoding utf8NoBOM

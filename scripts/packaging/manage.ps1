@@ -23,6 +23,7 @@ $startupPath = if ($IsWindows) {
 }
 function Set-CurrentVersion([string]$Value) {
     if ($Value -notmatch $pattern -or -not (Test-Path -LiteralPath (Join-Path $Root "versions/$Value/package-version.txt"))) { throw 'Invalid or missing version.' }
+    if ((Test-Path -LiteralPath $current) -and (Get-Content -LiteralPath $current -Raw).Trim() -eq $Value) { return }
     if (Test-Path -LiteralPath $current) {
         $old = (Get-Content -LiteralPath $current -Raw).Trim()
         Set-Content -LiteralPath $previous -Value $old -NoNewline -Encoding utf8NoBOM
@@ -90,6 +91,20 @@ switch ($Action) {
         }
         New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
         Copy-Item -LiteralPath $Package -Destination $target -Recurse
+        # Keep editable registry data outside versioned binaries across updates and rollbacks.
+        $registry = Join-Path $Root 'config/resources.json'
+        if (-not (Test-Path -LiteralPath $registry)) {
+            $source = Join-Path $target 'BrokerHost/config/resources.json'
+            if (Test-Path -LiteralPath $current) {
+                $active = (Get-Content -LiteralPath $current -Raw).Trim()
+                if ($active -notmatch $pattern) { throw 'Invalid active version.' }
+                $oldRegistry = Join-Path $Root "versions/$active/BrokerHost/config/resources.json"
+                if (Test-Path -LiteralPath $oldRegistry) { $source = $oldRegistry }
+            }
+            if (-not (Test-Path -LiteralPath $source)) { throw 'Package registry is missing.' }
+            New-Item -ItemType Directory -Force -Path (Split-Path $registry) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $registry
+        }
         Set-Content -LiteralPath $marker -Value 'CredentialBroker per-user installation' -Encoding utf8NoBOM
         foreach ($file in @('broker.sh','tray.ps1')) {
             $content = (Get-Content -LiteralPath (Join-Path $target "runtime/$file") -Raw).Replace("`r`n","`n")
@@ -104,7 +119,7 @@ switch ($Action) {
             if (Test-Path -LiteralPath $shim) { & chmod u+x $shim }
         }
         Set-CurrentVersion $v
-        if ($Startup) { Invoke-StartupChange $true }
+        if ($Startup -and -not (Test-Path -LiteralPath $startupRecord)) { Invoke-StartupChange $true }
     }
     Rollback {
         if (-not (Test-Path -LiteralPath $marker)) { throw 'Not a managed installation.' }
@@ -115,7 +130,7 @@ switch ($Action) {
         if (-not $ConfirmRemoval) { throw 'Use -ConfirmRemoval to remove installed binaries.' }
         if (-not (Test-Path -LiteralPath $marker)) { throw 'Not a managed installation.' }
         Invoke-StartupChange $false
-        foreach ($name in @('versions','current','previous','current.new','broker.sh','tray.ps1','.startup-entry','.credential-broker-install')) {
+        foreach ($name in @('versions','current','previous','current.new','broker.sh','tray.ps1','.startup-entry')) {
             $path = Join-Path $Root $name
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
         }

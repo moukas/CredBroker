@@ -35,7 +35,7 @@ while ((line = await Console.In.ReadLineAsync()) is not null)
             {
                 protocolVersion = "2025-11-25",
                 capabilities = new { tools = new { listChanged = false } },
-                serverInfo = new { name = "credential-broker-prototype", version = "0.3.0-preview" },
+                serverInfo = new { name = "credential-broker-prototype", version = "0.3.0-rc.1" },
                 instructions = McpToolCatalog.Instructions
             },
             "tools/list" => new { tools = McpToolCatalog.Tools },

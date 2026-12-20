@@ -31,7 +31,7 @@ var clients = new ClientPairingStore(home);
 var publicEndpoint = TransportEndpoints.Public(home);
 var adminEndpoint = TransportEndpoints.Admin(home);
 var hostInfo = new BrokerHostInfo(
-    "0.3.0-preview",
+    "0.3.0-rc.1",
     OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : OperatingSystem.IsMacOS() ? "macos" : "unknown",
     "personal-development-prototype",
     keyProtector.Name,
