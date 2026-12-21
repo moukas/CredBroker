@@ -45,7 +45,7 @@ public sealed class ClientPairingStore
             if (_clients.ContainsKey(input.ClientId))
                 throw new BrokerException("client_already_paired", $"Client '{input.ClientId}' is already paired.");
 
-            _clients.Add(input.ClientId, new ClientRegistration(peerIdentity, tokenHash, DateTimeOffset.UtcNow));
+            _clients.Add(input.ClientId, new ClientRegistration(peerIdentity, tokenHash, DateTimeOffset.UtcNow, input.CodexThreads));
             try
             {
                 Save();
@@ -65,7 +65,23 @@ public sealed class ClientPairingStore
     public ClientView[] List()
     {
         lock (_gate)
-            return _clients.Select(c => new ClientView(c.Key, c.Value.PairedAt, c.Value.PeerIdentity)).ToArray();
+            return _clients.Select(c => new ClientView(c.Key, c.Value.PairedAt, c.Value.PeerIdentity, c.Value.CodexThreads)).ToArray();
+    }
+
+    // A delegated host can only mint a NEW scope for its own client. A thread ID
+    // is a display identity, never a lookup key for an existing authorization.
+    public PairClientOutput OpenCodexThread(string principal, string? token, CodexThreadInput input)
+    {
+        lock (_gate)
+        {
+            Authenticate(principal, token);
+            var id = ClientIdFromPrincipal(principal);
+            if (!_clients[id].CodexThreads)
+                throw new BrokerException("host_not_enabled", "Pair a dedicated Codex host first.");
+            if (!Guid.TryParseExact(input.ThreadId, "D", out var guid) || guid == Guid.Empty || guid.ToString("D") != input.ThreadId)
+                throw new BrokerException("invalid_thread", "Expected a canonical Codex thread ID.");
+            return Bind(principal, new BindConversationInput(id, input.ThreadId));
+        }
     }
 
     public PairClientOutput Bind(string principal, BindConversationInput input)
@@ -96,6 +112,8 @@ public sealed class ClientPairingStore
                 _clients.TryGetValue(bound.ClientId, out var client) && client.PeerIdentity == PeerIdentityFromPrincipal(principalId))
                 return (principalId + "|scope:" + bound.Scope, bound.Conversation);
             Authenticate(principalId, suppliedToken);
+            if (_clients[ClientIdFromPrincipal(principalId)].CodexThreads)
+                throw new BrokerException("thread_required", "The host token can only open a new Codex thread.");
             return (principalId, null);
         }
     }
@@ -213,5 +231,5 @@ public sealed class ClientPairingStore
         return principalId[..marker];
     }
 
-    private sealed record ClientRegistration(string PeerIdentity, string TokenHash, DateTimeOffset PairedAt);
+    private sealed record ClientRegistration(string PeerIdentity, string TokenHash, DateTimeOffset PairedAt, bool CodexThreads = false);
 }

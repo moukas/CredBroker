@@ -40,12 +40,12 @@ def main():
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         try:
             client = "codex-demo"
-            pair = subprocess.run([stage_executable(home, "Cli"), "client", "pair", client], env=admin,
+            pair = subprocess.run([stage_executable(home, "Cli"), "client", "pair", client, "--codex-threads"], env=admin,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                   check=True, timeout=12)
             env.update(CB_CLIENT_ID=client, CB_CLIENT_TOKEN=json.loads(pair.stdout)["clientToken"])
             # Inherit the host's stdio directly. The paired client has no admin token.
-            return subprocess.call([mcp], env=env)
+            return subprocess.call([mcp, "--codex-threads"], env=env)
         finally:
             broker.terminate()
             broker.wait(timeout=5)

@@ -52,9 +52,9 @@ try:
     assert all(field["environmentVariable"] for item in catalog for field in item["fields"])
     profile, = call("profiles_list")
     assert profile["id"] == "local/demo/env-check"
-    session = call("session_open", project="demo", conversation_id=thread)
+    session = call("session_open", project="demo")
     sid = session["sessionId"]
-    assert session["verifiedConversation"] is False
+    assert session["verifiedConversation"] is True
     secret = call("secret_generate", session_id=sid, run_id="codex-check", name="test")
     assert set(secret) == {"secretReference", "expiresAt"}
     access = call("access_request", session_id=sid, resource_id=profile["id"],

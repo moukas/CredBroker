@@ -34,6 +34,8 @@ $strings = @{
         conversation = 'ID konverzace (při prvním párování nechte prázdné)'
         issue = 'Vydat token pro klienta'; store = 'CB_CLIENT_TOKEN · uložte do chráněného prostředí MCP'
         show = 'Zobrazit token do zavření okna'
+        codexHelp = 'Spusťte MCP s --codex-threads. Každý chat žádá o vlastní souhlas. Token chraňte před přístupem agenta.'
+        codex = 'Důvěřovat ID vláken z Codexu (--codex-threads)'
         help = 'Pro opakované povolení otevřete dialog znovu a vyplňte ID konverzace. Každý token patří jediné instanci MCP.'
         issued = 'Token byl vydán. Po zavření okna jej už nelze znovu zobrazit. Nevkládejte jej do konverzace.'
         invalid = 'ID musí mít 1 až 80 znaků. Použijte písmena bez diakritiky, číslice, tečku, podtržítko nebo pomlčku.'
@@ -55,6 +57,8 @@ $strings = @{
         conversation = 'Conversation ID (leave blank for initial pairing)'
         issue = 'Issue client token'; store = 'CB_CLIENT_TOKEN · store in the protected MCP environment'
         show = 'Show token until window closes'
+        codexHelp = 'Run MCP with --codex-threads. Each chat needs separate consent. Keep the token out of reach of the agent.'
+        codex = 'Trust Codex thread IDs (--codex-threads)'
         help = 'For another authorization, reopen this dialog and enter the conversation ID. Each token belongs to one MCP instance.'
         issued = 'Token issued. It cannot be shown again after closing this window. Do not paste it into a conversation.'
         invalid = 'ID must be 1 to 80 characters. Use ASCII letters, digits, a period, underscore or hyphen.'
@@ -105,7 +109,7 @@ function Start-TrayChild([string]$Executable) {
     $child.StandardInput.WriteLine($token)
     return $child
 }
-function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
+function Invoke-ClientPairing([string]$ClientId, [string]$Conversation, [bool]$CodexThreads = $false) {
     if ($ClientId -cnotmatch '^[A-Za-z0-9._-]{1,80}$' -or ($Conversation -and $Conversation -cnotmatch '^[A-Za-z0-9._-]{1,80}$')) {
         throw (Get-TrayString 'invalid')
     }
@@ -118,7 +122,7 @@ function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
     $start.EnvironmentVariables['CB_ADMIN_STDIN'] = '1'
     $start.RedirectStandardInput = $true
     # Both IDs are restricted above to single, unquoted ASCII arguments.
-    $start.Arguments = if ($Conversation) { "client bind $ClientId $Conversation" } else { "client pair $ClientId" }
+    $start.Arguments = if ($Conversation) { "client bind $ClientId $Conversation" } elseif ($CodexThreads) { "client pair $ClientId --codex-threads" } else { "client pair $ClientId" }
     $cli = [Diagnostics.Process]::Start($start)
     $cli.StandardInput.WriteLine($token)
     $cli.StandardInput.Close()
@@ -143,7 +147,7 @@ function Show-PairingDialog {
     $form.FormBorderStyle = 'FixedDialog'
     $form.StartPosition = 'CenterScreen'
     $form.MaximizeBox = $false
-    $form.ClientSize = [Drawing.Size]::new(510,365)
+    $form.ClientSize = [Drawing.Size]::new(510,405)
     $form.AutoScaleMode = 'Dpi'
     function Add-PairField([string]$Kind,[string]$Label,[int]$Top,[int]$Height) {
         $item = New-Object "System.Windows.Forms.$Kind"
@@ -156,17 +160,24 @@ function Show-PairingDialog {
     $client = Add-PairField TextBox '' 43 29
     $null = Add-PairField Label (Get-TrayString 'conversation') 85 24
     $conversation = Add-PairField TextBox '' 110 29
-    $issue = Add-PairField Button (Get-TrayString 'issue') 150 36
-    $null = Add-PairField Label (Get-TrayString 'store') 204 24
-    $result = Add-PairField TextBox '' 230 29
+    $codex = Add-PairField CheckBox (Get-TrayString 'codex') 146 28
+    $codex.Add_CheckedChanged({
+        $notice.Text = if ($codex.Checked) { Get-TrayString codexHelp } else { Get-TrayString help }
+        $conversation.Enabled = !$codex.Checked
+        if ($codex.Checked) { $conversation.Clear() }
+    })
+    $issue = Add-PairField Button (Get-TrayString 'issue') 185 36
+    $null = Add-PairField Label (Get-TrayString 'store') 239 24
+    $result = Add-PairField TextBox '' 265 29
     $result.ReadOnly = $true
     $result.UseSystemPasswordChar = $true
-    $show = Add-PairField CheckBox (Get-TrayString 'show') 263 28
+    $show = Add-PairField CheckBox (Get-TrayString 'show') 298 28
     $show.Add_CheckedChanged({ $result.UseSystemPasswordChar = !$show.Checked })
-    $notice = Add-PairField Label (Get-TrayString 'help') 306 53
+    $notice = Add-PairField Label (Get-TrayString 'help') 341 53
     $issue.Add_Click({
         try {
-            $result.Text = Invoke-ClientPairing $client.Text.Trim() $conversation.Text.Trim()
+            $result.Text = Invoke-ClientPairing $client.Text.Trim() $conversation.Text.Trim() $codex.Checked
+            $codex.Enabled = $false
             $client.ReadOnly = $conversation.ReadOnly = $true
             $issue.Enabled = $false
             $notice.Text = (Get-TrayString 'issued')

@@ -11,7 +11,7 @@ public static class McpToolCatalog
         "Open a session, request access, and poll access_status while approval is pending. " +
         "Run the registered process with a grant_id or an approved consent_id and execution_key. " +
         "Reuse an execution key only to retry the same run. Check execution_status, release access and close the session. " +
-        "Conversation labels are untrusted. Reusable consent requires a separately bound host conversation; otherwise request one-shot access. " +
+        "Omit conversation_id in Codex. The host supplies thread metadata outside tool arguments. Labels do not prove identity. Only request reusable consent when session_open returned verifiedConversation=true. " +
         "The broker supports Windows, macOS and Linux. Process execution requires a launch configuration for the current platform. " +
         "Check credentialStatus and credentialExpiresAt. Do not request missing, disabled or expired credentials. Warn if expiry precedes the planned work. " +
         "Check allowed operations and deliveries in the profile. Pending requests require approval; expired or denied access requires a new request. " +

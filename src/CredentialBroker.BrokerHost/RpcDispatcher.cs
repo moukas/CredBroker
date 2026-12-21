@@ -31,6 +31,9 @@ public sealed class RpcDispatcher
 
     public Task<object?> HandlePublicAsync(RpcRequest request, CancellationToken cancellationToken)
     {
+        if (request.Method == "codex.thread.open")
+            return Task.FromResult<object?>(_clients.OpenCodexThread(request.PrincipalId, request.ClientToken,
+                Deserialize<CodexThreadInput>(request.Payload)));
         string? conversation = null;
         if (request.Method != "health")
         {
@@ -165,7 +168,7 @@ public sealed class RpcDispatcher
         if (request.Method == "admin.client.pair")
         {
             var input = Deserialize<PairClientInput>(request.Payload);
-            await _runtime.VerifyOperatorAsync($"{T("Spárovat aplikaci")} · " + input.ClientId, ct);
+            await _runtime.VerifyOperatorAsync($"{T("Spárovat aplikaci")} · " + (input.CodexThreads ? "Codex --codex-threads · " : "") + input.ClientId, ct);
             return _clients.Pair(request.PrincipalId, input);
         }
         var bind = Deserialize<BindConversationInput>(request.Payload);

@@ -22,6 +22,8 @@ The original architecture/design remains in `docs/Credential-Broker-navrh-v0.1.m
 
 ## Current architecture
 
+For Codex, see [automatic thread binding](docs/CONVERSATIONS.md#codex-thread-binding) and the [isolated demo](docs/CODEX-DEMO.md).
+
 See [conversation approvals](docs/CONVERSATIONS.md), the [MCP contract](docs/MCP-CONTRACT.md), [PowerShell](docs/POWERSHELL.md), [installation](docs/INSTALL.md) and the [roadmap](docs/ROADMAP.md).
 
 ```text

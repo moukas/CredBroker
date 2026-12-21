@@ -27,8 +27,9 @@ function New-E2EStartInfo([string]$Project) {
     $info.ArgumentList.Add((Join-Path $root "src/$Project/bin/$Configuration/net10.0/$Project.dll"))
     return $info
 }
-function Start-E2EProcess([string]$Project, [string]$ClientToken = '', [string]$Mode = '--test-http') {
+function Start-E2EProcess([string]$Project, [string]$ClientToken = '', [string]$Mode = '--test-http', [string]$ClientId = 'e2e-agent') {
     $start = New-E2EStartInfo $Project
+    if ($Mode -eq '--codex-threads') { $start.ArgumentList.Add($Mode) }
     if ($Project -eq 'CredentialBroker.ApprovalUi') {
         $start.ArgumentList.Add($Mode)
         $start.Environment['CB_TEST_HTTP'] = '1'
@@ -59,7 +60,7 @@ function Start-E2EProcess([string]$Project, [string]$ClientToken = '', [string]$
     } else {
         $start.Environment.Remove('CB_VAULT_PASSPHRASE') | Out-Null
     }
-    $start.Environment['CB_CLIENT_ID'] = 'e2e-agent'
+    $start.Environment['CB_CLIENT_ID'] = $ClientId
     $start.Environment['CB_CLIENT_TOKEN'] = $ClientToken
     $start.Environment['CB_UI_PORT'] = [string]$uiPort
     $process = [Diagnostics.Process]::Start($start)
@@ -174,6 +175,7 @@ PORT=1234" -Encoding utf8
     }
     Assert-E2E $ready 'Broker did not start.'
     $paired = Invoke-E2ECli @('client','pair','e2e-agent')
+    & (Join-Path $PSScriptRoot 'codex-metadata.ps1')
     $a = Invoke-E2ECli @('client','bind','e2e-agent','conversation-a')
     $b = Invoke-E2ECli @('client','bind','e2e-agent','conversation-b')
     $mcpA = Start-E2EProcess 'CredentialBroker.Mcp' $a.clientToken

@@ -50,7 +50,9 @@ Poll `credential_change_status` with `{"request_id":"chg_..."}` from the same pr
 
 ## Session and approval
 
-`session_open` requires `project` and accepts `ttl_seconds` and `conversation_id`. The latter is an untrusted display label. The response includes `verifiedConversation`. A separately bound host conversation is required for reusable consent. An isolated host instance can use a dedicated token created through the admin CLI's `client bind <clientId> <conversationId>` command. A shared client token supports one-shot access only.
+`session_open` requires `project` and accepts `ttl_seconds` and `conversation_id`. The latter is an untrusted display label. The response includes `verifiedConversation`. A separately bound host conversation is required for reusable consent. An isolated host instance can use a dedicated token created through the admin CLI's `client bind <clientId> <conversationId>` command. A shared ordinary client token supports one-shot access only.
+
+With [Codex thread binding](CONVERSATIONS.md#codex-thread-binding), omit `conversation_id`. Codex supplies `params._meta.threadId` alongside the tool arguments. A conflicting label is rejected. The MCP server uses a dedicated host pairing to open a fresh broker scope once per process. Neither the host token nor its scoped token is exposed by an MCP tool. Missing or changed thread metadata fails closed. Reconnecting and forking both require new approvals.
 
 ```json
 { "project": "demo", "conversation_id": "display-label" }

@@ -65,9 +65,11 @@ try
             RequireArgs(args, 3);
             if (args[1].Equals("pair", StringComparison.OrdinalIgnoreCase))
             {
+                if (args.Length != 3 && (args.Length != 4 || args[3] != "--codex-threads"))
+                    throw new ArgumentException("Expected client pair <client-id> [--codex-threads].");
                 Print(await admin.CallAsync<PairClientOutput>(
                     "admin.client.pair",
-                    new PairClientInput(args[2])));
+                    new PairClientInput(args[2], args.Length == 4)));
             }
             else if (args[1].Equals("bind", StringComparison.OrdinalIgnoreCase))
             {
@@ -183,7 +185,7 @@ cbctl prototype commands:
   approve <request-id> [ttl-seconds]
   deny <request-id> [reason]
   revoke <grant-id>
-  client pair <client-id>      Pair a local MCP client; store its one-time token securely.
+  client pair <client-id> [--codex-threads]   Pair a client or dedicated Codex host. Protect the token.
   client bind <client-id> <conversation-id>   Dedicated token for one isolated MCP instance.
   client revoke <client-id>
   secret put <secret-reference> [owner-project]

@@ -32,6 +32,7 @@ var tests = new List<(string Name, Func<Task> Run)>
     }),
     ("Prod resource stays pending until admin approval", ProdRequiresApproval),
     ("Grant is bound to principal", PrincipalBinding),
+    ("Codex delegates only fresh scopes, even for simultaneous identical thread IDs", CodexScopes),
     ("Paired clients require a token and retain peer binding", ClientPairing),
     ("Resource inventory requires a paired client", InventoryRequiresPairing),
     ("Conversation consent is isolated and revocable", ConversationConsentIsolation),
@@ -189,6 +190,42 @@ static async Task ConcurrentIdempotentRequest()
 
     Assert(results[0].RequestId == results[1].RequestId, "Concurrent idempotent calls created different requests.");
     Assert(results[0].GrantId == results[1].GrantId, "Concurrent idempotent calls created different grants.");
+}
+
+static Task CodexScopes()
+{
+    var home = Directory.CreateTempSubdirectory("cb-codex-");
+    try
+    {
+        const string admin = "linux:uid:1001|client:admin", host = "linux:uid:1001|client:codex";
+        var store = new ClientPairingStore(home.FullName);
+        var pairing = store.Pair(admin, new PairClientInput("codex", true));
+        var other = store.Pair(admin, new PairClientInput("other"));
+        var id = new CodexThreadInput(Guid.NewGuid().ToString("D"));
+        static void Denied(string code, Action call)
+        {
+            try { call(); }
+            catch (BrokerException e) when (e.Code == code) { return; }
+            throw new Exception($"Expected {code}");
+        }
+        store = new ClientPairingStore(home.FullName);
+        Denied("thread_required", () => store.Resolve(host, pairing.ClientToken));
+        Denied("client_peer_mismatch", () => store.OpenCodexThread("linux:uid:1002|client:codex", pairing.ClientToken, id));
+        Denied("client_auth_failed", () => store.OpenCodexThread(host, other.ClientToken, id));
+        Denied("host_not_enabled", () => store.OpenCodexThread("linux:uid:1001|client:other", other.ClientToken, id));
+        Denied("invalid_thread", () => store.OpenCodexThread(host, pairing.ClientToken, new("arbitrary-label")));
+        var tokens = new string[32];
+        Parallel.For(0, tokens.Length, i => tokens[i] = store.OpenCodexThread(host, pairing.ClientToken, id).ClientToken);
+        var identities = tokens.Select(t => store.Resolve(host, t)).ToArray();
+        Assert(identities.All(i => i.Conversation == id.ThreadId) && identities.Select(i => i.Principal).Distinct().Count() == tokens.Length,
+            "An identical thread ID reused a scope");
+        Denied("client_auth_failed", () => store.OpenCodexThread(host, tokens[0], id));
+        Denied("client_auth_failed", () => new ClientPairingStore(home.FullName).Resolve(host, tokens[0]));
+        store.Revoke(new RevokeClientInput("codex"));
+        foreach (var token in tokens) Denied("client_not_paired", () => store.Resolve(host, token));
+        return Task.CompletedTask;
+    }
+    finally { home.Delete(true); }
 }
 
 static Task ClientPairing()

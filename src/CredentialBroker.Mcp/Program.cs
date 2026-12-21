@@ -9,7 +9,9 @@ if (string.IsNullOrWhiteSpace(principal))
 
 var home = BrokerPaths.ResolveHome();
 var clientToken = Environment.GetEnvironmentVariable("CB_CLIENT_TOKEN");
-var broker = new LocalRpcClient(TransportEndpoints.Public(home), principal, clientToken);
+var endpoint = TransportEndpoints.Public(home);
+var broker = new LocalRpcClient(endpoint, principal, clientToken);
+var codex = args.Contains("--codex-threads", StringComparer.Ordinal) ? new CodexThread(endpoint, principal, broker) : null;
 var outputJson = new JsonSerializerOptions(BrokerJson.Options) { WriteIndented = true };
 
 string? line;
@@ -39,7 +41,8 @@ while ((line = await Console.In.ReadLineAsync()) is not null)
                 instructions = McpToolCatalog.Instructions
             },
             "tools/list" => new { tools = McpToolCatalog.Tools },
-            "tools/call" => await HandleToolCallAsync(root, broker, outputJson),
+            "tools/call" => await HandleToolCallAsync(root,
+                codex == null ? broker : await codex.ForCallAsync(root), outputJson),
             "ping" => new { },
             _ => throw new McpException(-32601, $"Method '{method}' not found.")
         };
