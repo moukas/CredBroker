@@ -2,6 +2,8 @@
 
 The stdio adapter supports `initialize`, `notifications/initialized`, `tools/list` and `tools/call`. It advertises protocol version `2025-11-25`. Tool schemas and generic help are generated from the same catalog.
 
+The broker reports the effective approval mode. Auto applies only to eligible single-use requests. Production requires Manual or Identity. ProdAdmin requires a fresh OS verification for every use. Never ask for a PIN through MCP. See [approval policy and notifications](APPROVALS.md).
+
 ## Discovery
 
 Call `broker_help` for schemas, examples and workflow. Help is available without pairing. All inventory calls require a paired client and return only profiles visible to that client. An unpaired client can still initialize and read tool schemas.

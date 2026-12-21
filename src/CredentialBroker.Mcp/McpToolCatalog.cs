@@ -15,6 +15,8 @@ public static class McpToolCatalog
         "Use process_run with no secret_bindings for these profiles. Never submit credential values. " +
         "PFX is Base64, PEM and JSON are text. OAuth token refresh is handled by the workload. " +
         "Pinned PowerShell scripts consume Get-CBToken (SecureString) or Get-CBCredential (PSCredential) according to scriptMode. " +
+        "ApprovalMode Auto allows one-shot requests. Reusable requests and pinned scripts require approval. " +
+        "Identity requires a separate OS verification. ProdAdmin requires fresh identity verification per use; always set reusable=false. " +
         "Secrets and vault references are never returned by discovery. MCP cannot approve access or administer the broker.";
 
     public static object Examples => new

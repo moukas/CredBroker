@@ -30,6 +30,12 @@ def main(url, action, identifier):
             expect(page.locator("#access")).to_be_visible()
         else:
             expect(page.locator(".request")).to_have_count(6)
+            last = page.locator(".request").last.get_attribute("data-id")
+            page.goto(url + "/#requests/" + last)
+            expect(page.locator(".detail:visible")).to_have_attribute("data-id", last)
+            page.goto(url + "/#requests/req_missing")
+            expect(page.locator(".detail:visible")).to_have_count(0)
+            page.goto(url + "/#requests")
             page.locator("#env").select_option("Sandbox")
             expect(page.locator(".request:visible")).to_have_count(3)
             page.locator("#env").select_option("")
@@ -129,6 +135,21 @@ def main(url, action, identifier):
             page.locator('a[href="#profiles"]').first.click()
             page.locator(".editProfile").first.click()
             expect(page.locator("#resource")).to_have_value("sandbox/read")
+            env = page.locator('#profileEditor [name="environment"]')
+            approval = page.locator('#profileEditor [name="approvalMode"]')
+            for name in ("Sandbox", "Dev", "Staging"):
+                env.select_option(name)
+                approval.select_option("Auto")
+                expect(approval).to_have_value("Auto")
+            env.select_option("Prod")
+            expect(approval).to_have_value("Manual")
+            expect(approval.locator('option[value="Auto"]')).to_have_js_property("disabled", True)
+            approval.select_option("Identity")
+            env.select_option("ProdAdmin")
+            expect(approval).to_be_disabled()
+            expect(approval).to_have_value("Identity")
+            env.select_option("Sandbox")
+            approval.select_option("Auto")
             page.locator('#profileEditor input[name="display"]').fill("Testovací název")
             page.locator('#profileEditor select[name="bindingMode"]').select_option("typed")
             page.locator('#profileEditor select[name="credentialKind"]').select_option("UsernamePassword")
@@ -141,6 +162,7 @@ def main(url, action, identifier):
             profile = next(p for p in profiles if p["id"] == "sandbox/read")
             assert profile["displayName"] == "Testovací název"
             assert profile["credentialKind"] == "UsernamePassword"
+            assert profile["environment"] == "Sandbox" and profile["approvalMode"] == "Auto"
             assert profile["processProfile"]["credentialReference"] == "demo/sandbox/account"
             assert not profile["processProfile"].get("staticSecretBindings")
             assert not profile["processProfile"].get("allowedDynamicEnvironmentVariables")

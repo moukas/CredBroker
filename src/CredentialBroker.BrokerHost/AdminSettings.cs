@@ -32,6 +32,7 @@ public sealed class AdminSettings(string path, string auditPath)
             await File.WriteAllTextAsync(stage, document.Json, ct);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             var next = new JsonResourceRegistry(stage);
+            await runtime.AuthorizeRegistryEditAsync(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Json))), ct);
             await runtime.ReplaceRegistryAsync(next, () =>
             {
                 if (document.Revision != Read().Revision)

@@ -4,7 +4,7 @@
 
 The source launcher uses the current user's vault and seeds `%LOCALAPPDATA%\CredentialBroker\config\resources.json` once. Set `CB_RESOURCE_CONFIG` to use an existing registry. For a disposable demo use [scripts/run-demo.cmd](scripts/run-demo.cmd).
 
-[Typy údajů a předání do procesu](docs/CREDENTIALS.md) · [Nasazení na Windows a Linuxu](docs/NASAZENI.md) · [Rozhraní a UX review](docs/UX-REVIEW.md) · [Výsledky testů](VALIDATION.md)
+[Schvalování, Windows Hello a oznámení](docs/APPROVALS.md) · [Typy údajů a předání do procesu](docs/CREDENTIALS.md) · [Nasazení na Windows a Linuxu](docs/NASAZENI.md) · [Rozhraní a UX review](docs/UX-REVIEW.md) · [Výsledky testů](VALIDATION.md)
 
 Multiplatform foundation for a local credential broker that lets LLM agents use credentials without returning plaintext secrets into the model context.
 

@@ -9,7 +9,8 @@ public enum BrokerEnvironment
     Dev,
     Staging,
     Prod,
-    Sandbox
+    Sandbox,
+    ProdAdmin
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -25,7 +26,8 @@ public enum DeliveryMode
 public enum ApprovalMode
 {
     Auto,
-    Manual
+    Manual,
+    Identity
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

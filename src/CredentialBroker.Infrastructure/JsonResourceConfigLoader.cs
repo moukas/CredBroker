@@ -32,6 +32,8 @@ public sealed class JsonResourceRegistry : IResourceRegistry
         var profiles = new HashSet<(string, BrokerEnvironment, string)>();
         foreach (var r in _resources)
         {
+            if (!Enum.IsDefined(r.Environment) || !Enum.IsDefined(r.ApprovalMode))
+                throw new InvalidOperationException("Unknown environment or approval mode.");
             if (string.IsNullOrWhiteSpace(r.Id))
                 throw new InvalidOperationException("Resource ID cannot be empty.");
             if (!profiles.Add((r.ServerId ?? r.Id.Split('/')[0], r.Environment, r.ProfileId ?? r.Id)) ||

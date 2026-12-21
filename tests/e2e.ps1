@@ -42,6 +42,7 @@ function Start-E2EProcess([string]$Project, [string]$ClientToken = '') {
         $start.Environment.Remove('CB_ADMIN_TOKEN') | Out-Null
     }
     if ($Project -eq 'CredentialBroker.BrokerHost') {
+        if ($IsWindows) { $start.Environment['CB_QUEUE_SIGNAL'] = $env:CB_PIPE_INSTANCE }
         $start.Environment['CB_KEY_PROTECTOR'] = $Protector
         $start.Environment.Remove('CB_VAULT_PASSPHRASE') | Out-Null
         if ($Protector -eq 'passphrase') { $start.Environment['CB_VAULT_PASSPHRASE'] = $adminToken }
@@ -123,9 +124,10 @@ try {
     $uiPort = $listener.LocalEndpoint.Port
     $listener.Stop()
     $uiUrl = "http://127.0.0.1:$uiPort"
+    $previousPipe = $env:CB_PIPE_INSTANCE
     if ($IsWindows) {
-        $pipes = [IO.Directory]::GetFiles('\\.\pipe\')
-        Assert-E2E (!($pipes -match 'credential-broker(-admin)?-v2$')) 'A broker is already running.'
+        $env:CB_PIPE_INSTANCE = [guid]::NewGuid().ToString('N')
+        $queueSignal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "CredBroker-$env:CB_PIPE_INSTANCE")
     }
     $null = New-Item -ItemType Directory -Path $homeDir
     $launch = if ($IsWindows) {
@@ -210,6 +212,7 @@ try {
     Assert-E2E ($sessionA.verifiedConversation -and $sessionB.verifiedConversation) 'Sessions were not verified.'
     $requestArgs = @{ session_id = $sessionA.sessionId; resource_id = 'prod/read'; operations = @('process.run','read'); requested_ttl_seconds = 300; delivery = 'ProcessEnv'; reusable = $true }
     $request = Invoke-E2EMcp $mcpA 'access_request' $requestArgs
+    if ($IsWindows) { Assert-E2E ($queueSignal.WaitOne(3000)) 'Broker did not signal the tray.' }
     Assert-E2E ($request.state -eq 'Pending') 'Production request did not await approval.'
     if ($Browser) {
         # Dispatch a burst of independent requests over parallel MCP transports.
@@ -339,6 +342,7 @@ try {
     Assert-E2E (!$legacySession.verifiedConversation) 'Legacy client unexpectedly received verified context.'
     Write-Host "PASS broker, CLI pairing, MCP discovery, UI approval, isolation, restart, $Protector vault and legacy session"
 } finally {
+    if ($IsWindows) { $env:CB_PIPE_INSTANCE = $previousPipe; if ($queueSignal) { $queueSignal.Dispose() } }
     foreach ($child in $children) {
         try { if (!$child.HasExited) { $child.Kill($true); $child.WaitForExit() } } catch {}
         $child.Dispose()

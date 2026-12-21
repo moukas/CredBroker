@@ -3,6 +3,29 @@ using CredentialBroker.Core;
 using CredentialBroker.Infrastructure;
 using CredentialBroker.Transport;
 
+if (args is ["--check-identity"])
+{
+    if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+    {
+        Console.WriteLine("This diagnostic requires Windows 11.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    try
+    {
+        var available = await WindowsHello.IsAvailableAsync(timeout.Token);
+        Console.WriteLine($"Windows Hello available: {available}");
+        Environment.ExitCode = available ? 0 : 1;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Windows Hello: {ex.GetType().Name} (0x{ex.HResult:X8})");
+        Environment.ExitCode = 2;
+    }
+    return;
+}
+
 var home = BrokerPaths.ResolveHome();
 Directory.CreateDirectory(home);
 using var instanceLock = BrokerInstanceLock.Acquire(home);
@@ -25,7 +48,13 @@ var audit = new JsonlAuditSink(Path.Combine(home, "audit"));
 var runner = new BasicProcessRunner();
 
 var stateStore = new JsonBrokerStateStore(home);
-var runtime = new BrokerRuntime(registry, policy, vault, runner, audit, stateStore: stateStore);
+var runtime = new BrokerRuntime(registry, policy, vault, runner, audit, stateStore: stateStore,
+    identityVerifier: new SystemIdentityVerifier());
+using var queueSignal = OperatingSystem.IsWindows() &&
+    Guid.TryParseExact(Environment.GetEnvironmentVariable("CB_QUEUE_SIGNAL"), "N", out var signalId) &&
+    EventWaitHandle.TryOpenExisting($"CredBroker-{signalId:N}", out var signal) ? signal : null;
+if (queueSignal != null)
+    runtime.PendingChanged += () => { try { queueSignal.Set(); } catch (ObjectDisposedException) { } };
 var clients = new ClientPairingStore(home);
 
 var publicEndpoint = TransportEndpoints.Public(home);
@@ -72,6 +101,8 @@ try
     await Task.WhenAll(
         publicServer.RunAsync(shutdown.Token),
         adminServer.RunAsync(shutdown.Token),
+        ApprovalWebhook.RunAsync(runtime, shutdown.Token),
+        UnixNotifications.RunAsync(runtime, shutdown.Token),
         sweeper);
 }
 catch (OperationCanceledException)

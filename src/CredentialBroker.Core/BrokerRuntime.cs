@@ -8,6 +8,7 @@ namespace CredentialBroker.Core;
 
 public sealed partial class BrokerRuntime
 {
+    public event Action? PendingChanged;
     private volatile IResourceRegistry _resources;
     private readonly IPolicyEngine _policies;
     private readonly ISecretStore _secrets;
@@ -33,8 +34,10 @@ public sealed partial class BrokerRuntime
         IProcessRunner processRunner,
         IAuditSink audit,
         TimeProvider? timeProvider = null,
-        IBrokerStateStore? stateStore = null)
+        IBrokerStateStore? stateStore = null,
+        IIdentityVerifier? identityVerifier = null)
     {
+        _identityVerifier = identityVerifier;
         _resources = resources;
         _policies = policies;
         _secrets = secrets;
@@ -55,8 +58,7 @@ public sealed partial class BrokerRuntime
                 r.Environment,
                 r.AllowedOperations,
                 r.AllowedDeliveries,
-                r.Environment is BrokerEnvironment.Prod or BrokerEnvironment.Staging or BrokerEnvironment.Sandbox ||
-                r.ProcessProfile?.ScriptMode != null ? ApprovalMode.Manual : r.ApprovalMode,
+                DefaultPolicyEngine.EffectiveMode(r),
                 r.ProcessProfile is { } profile && SupportsPlatform(profile), r.ServerId ?? r.Id.Split('/')[0], r.Endpoint ?? "",
                 r.ProfileId ?? r.Id, r.CredentialKind, r.Permissions,
                 DeliveryFields(r)?.First().EnvironmentVariable ?? r.ProcessProfile?.StaticSecretBindings.Keys.FirstOrDefault() ??
@@ -119,6 +121,8 @@ public sealed partial class BrokerRuntime
 
         if (!Visible(resource, principalId))
             throw new BrokerException("resource_not_found", $"Unknown resource '{input.ResourceId}'.");
+        if (resource.Environment == BrokerEnvironment.ProdAdmin && input.Reusable)
+            throw new BrokerException("single_use_only", "Production administration requires a fresh identity check per use.");
         if (input.Reusable && (!session.VerifiedConversation || input.Delivery != DeliveryMode.ProcessEnv))
             throw new BrokerException("conversation_unverified", "Reusable access requires a dedicated conversation token and ProcessEnv.");
         if (input.Reusable && resource.ProcessProfile?.AllowAdditionalArguments == true)
@@ -211,6 +215,7 @@ public sealed partial class BrokerRuntime
             PersistStateLocked();
         }
 
+        if (decision.RequiresApproval) PendingChanged?.Invoke();
         await AuditAsync("access.request", principalId, session.Project, resource.Id, session.Id, request.Id, grant?.Id, null,
             decision.RequiresApproval ? "pending" : "approved",
             new Dictionary<string, string?>
@@ -281,7 +286,8 @@ public sealed partial class BrokerRuntime
                         Workload(resource.ProcessProfile), resource.Permissions, r.SessionId,
                         r.CredentialExpiry < _sessions[r.SessionId].ExpiresAt ? r.CredentialExpiry : _sessions[r.SessionId].ExpiresAt, resource.CredentialKind,
                         DeliveryFields(resource)?.Select(f => f.EnvironmentVariable).ToArray() ??
-                        resource.ProcessProfile?.StaticSecretBindings.Keys.Concat(resource.ProcessProfile.AllowedDynamicEnvironmentVariables).ToArray());
+                        resource.ProcessProfile?.StaticSecretBindings.Keys.Concat(resource.ProcessProfile.AllowedDynamicEnvironmentVariables).ToArray(),
+                        DefaultPolicyEngine.EffectiveMode(resource) == ApprovalMode.Identity ? ApprovalMode.Identity : ApprovalMode.Manual);
                 })
                 .ToArray();
         }
@@ -293,25 +299,37 @@ public sealed partial class BrokerRuntime
     {
         AccessRequestRecord request;
         GrantRecord grant;
-        ResourceDefinition resource;
+        IdentityChallenge? challenge = null;
+        lock (_gate)
+        {
+            var pending = PendingApproval(input);
+            request = pending.Request;
+            var resource = pending.Resource;
+            if (DefaultPolicyEngine.EffectiveMode(resource) == ApprovalMode.Identity)
+                challenge = new(request.Id, resource.Id, request.PrincipalId, request.Operations.ToArray(),
+                    pending.Ttl, input.Reusable, _sessions[request.SessionId].ConversationId, resource.Environment,
+                    Workload(resource.ProcessProfile));
+        }
+
+        // Do not block revocations or other clients while the user is verifying.
+        if (challenge != null)
+        {
+            try { await VerifyIdentityAsync(challenge, cancellationToken); }
+            catch (BrokerException ex)
+            {
+                await AuditAsync("access.verify", request.PrincipalId, request.Project, request.ResourceId,
+                    request.SessionId, request.Id, null, null, ex.Code, new Dictionary<string, string?>(), cancellationToken);
+                throw;
+            }
+        }
 
         lock (_gate)
         {
-            SweepStateLocked();
-
-            if (!_requests.TryGetValue(input.RequestId, out request!))
-                throw new BrokerException("request_not_found", $"Unknown request '{input.RequestId}'.");
-
-            if (request.State != AccessRequestState.Pending)
-                throw new BrokerException("invalid_state", $"Request is {request.State}, not pending.");
-
-            var session = GetSessionLocked(request.PrincipalId, request.SessionId);
-            resource = CheckVersion(request);
-            if (input.Reusable && (!request.Reusable || !session.VerifiedConversation))
-                throw new BrokerException("invalid_consent", "This request only allows a single use.");
-            if (request.CredentialExpiry <= UtcNow())
-                throw new BrokerException("credential_expired", "Credential expired.");
-            var ttl = _policies.ClampApprovalTtl(resource, request.RequestedTtlSeconds, input.TtlSeconds);
+            cancellationToken.ThrowIfCancellationRequested();
+            var pending = PendingApproval(input);
+            if (pending.Request != request)
+                throw new BrokerException("invalid_state", "Request changed during verification.");
+            var ttl = pending.Ttl;
             var approved = request with
             {
                 Reusable = input.Reusable,
@@ -326,9 +344,10 @@ public sealed partial class BrokerRuntime
             PersistStateLocked();
         }
 
+        PendingChanged?.Invoke();
         await AuditAsync("access.approve", request.PrincipalId, request.Project, request.ResourceId, request.SessionId,
             request.Id, grant.Id, null, "approved",
-            new Dictionary<string, string?> { ["expiresAt"] = grant.ExpiresAt.ToString("O"), ["approver"] = input.Approver },
+            new Dictionary<string, string?> { ["expiresAt"] = grant.ExpiresAt.ToString("O"), ["approver"] = input.Approver, ["verification"] = challenge == null ? "manual" : "identity" },
             cancellationToken);
 
         return grant;
@@ -359,6 +378,7 @@ public sealed partial class BrokerRuntime
             PersistStateLocked();
         }
 
+        PendingChanged?.Invoke();
         await AuditAsync("access.deny", request.PrincipalId, request.Project, request.ResourceId, request.SessionId,
             request.Id, null, null, "denied",
             new Dictionary<string, string?> { ["reason"] = input.Reason, ["approver"] = input.Approver },

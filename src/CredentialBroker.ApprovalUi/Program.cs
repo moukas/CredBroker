@@ -38,7 +38,10 @@ app.Use(async (context, next) =>
         var conflict = ex is RpcCallException { Code: "invalid_state" or "grant_not_found" or "session_not_found"
             or "profile_changed" or "client_not_paired" or "request_not_found" or "credential_expired" };
         context.Response.StatusCode = conflict ? 409 : ex is RpcCallException ? 400 : 503;
-        var message = conflict ? "Požadavek již není aktuální. Zkontrolujte frontu."
+        var message = ex is RpcCallException { Code: "identity_unavailable" } ? "Ověření identity není dostupné. Zkontrolujte nastavení operačního systému."
+            : ex is RpcCallException { Code: "identity_busy" } ? "Probíhá jiné ověření identity. Po jeho dokončení to zkuste znovu."
+            : ex is RpcCallException { Code: "identity_denied" } ? "Identita nebyla ověřena. Přístup nebyl udělen."
+            : conflict ? "Požadavek již není aktuální. Zkontrolujte frontu."
             : ex is RpcCallException ? "Broker změnu nepřijal. Zkontrolujte zadané údaje."
             : "Broker není dostupný. Zkontrolujte běh služby a připojení.";
         if (context.Request.Path == "/")
@@ -185,6 +188,7 @@ app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
             {
                 await admin.CallAsync<SimpleStatusOutput>("admin.settings.save", new RegistryDocument(id, form["json"].ToString()));
             }
+            catch (RpcCallException ex) when (ex.Code.StartsWith("identity_", StringComparison.Ordinal)) { throw; }
             catch (Exception)
             {
                 return Results.BadRequest("Konfiguraci nelze uložit. Zkontrolujte JSON, oprávnění a aktuálnost verze.");

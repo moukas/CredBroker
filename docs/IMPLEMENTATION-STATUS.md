@@ -11,7 +11,7 @@ See [conversation binding and the host matrix](CONVERSATIONS.md), [PowerShell](P
 | Access requests | Implemented | Immutable content hash and state transitions |
 | Idempotency key | Implemented | Principal + content hash |
 | Dev/local auto-policy | Implemented | TTL caps |
-| Staging/prod approval | Implemented | Admin plane only |
+| Per-profile approval | Implemented | [Auto, Manual, Identity and ProdAdmin](APPROVALS.md) |
 | Admin RPC authentication | Implemented | Separate `CB_ADMIN_TOKEN`, at least 32 characters; token is checked in constant time |
 | Grants | Implemented | Absolute expiry + revoke; ProcessEnv process grants are atomically consumed by one execution attempt |
 | Process leases | Implemented | Revoked/expired grant cancels managed execution |

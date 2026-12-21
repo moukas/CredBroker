@@ -28,6 +28,14 @@
     if (!error) timer = setTimeout(() => box.hidden = true, 6000);
   }
   function showPage() {
+    const target = location.hash.match(/^#requests\/([A-Za-z0-9_-]+)$/)?.[1];
+    if (target) {
+      $("#search").value = $("#env").value = "";
+      selected = target;
+      nextSelection = false;
+      filter();
+      if (!selected) notify("Tato žádost už není ve frontě. Stav ověříte v historii.");
+    }
     const key = Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : "requests";
     for (const el of all(".view")) el.hidden = el.id !== key;
     for (const link of all("nav a")) {
@@ -210,7 +218,9 @@
     const controls = all("button",form);
     for (const item of controls) item.disabled = true;
     try {
-      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(15000)});
+      const verifying = form.dataset.identity === "yes";
+      if (verifying) notify("Dokončete ověření identity v systémovém okně.");
+      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path === "/manage/settings" ? 105000 : 15000)});
       if (!response.ok) {
         if (response.status === 409) await update(true);
         notify(response.status === 403 ? "Platnost stránky skončila. Načtěte ji znovu." :
@@ -297,6 +307,21 @@
       for (const option of field("credentialKind").options) option.disabled = !!required && option.value !== required;
       if (required) field("credentialKind").value = required;
     }
+    function constrainApproval() {
+      const mode = field("approvalMode"), env = field("environment").value;
+      const admin = env === "ProdAdmin";
+      const auto = !admin && env !== "Prod" && !currentProfile?.processProfile?.scriptMode;
+      for (const option of mode.options)
+        option.disabled = (admin && option.value !== "Identity") || (!auto && option.value === "Auto");
+      if (admin) mode.value = "Identity";
+      else if (!auto && mode.value === "Auto") mode.value = "Manual";
+      mode.disabled = admin;
+      $("#approvalHint").textContent = admin ? "Každé použití vyžaduje nové ověření. Povolení pro konverzaci není dostupné." :
+        mode.value === "Identity" ? "Schválení vyžaduje ověření v operačním systému." :
+        !auto ? "Automatické schválení není dostupné pro produkci ani ověřované skripty." :
+        "Automatické schválení platí pro jednorázový přístup. Opakované použití schvalujete ručně.";
+    }
+    field("environment").onchange = field("approvalMode").onchange = constrainApproval;
     function populate(id) {
       const profiles = JSON.parse(raw.value);
       if (!Array.isArray(profiles)) throw Error();
@@ -311,9 +336,9 @@
       field("ttl").value = profile.maxTtlSeconds ?? "";
       field("clients").value = (profile.allowedClients ?? []).join(", ");
       field("scopes").value = (profile.permissions ?? []).join(", ");
-      const manual = field("manual");
-      manual.disabled = !["LocalTest", "Dev"].includes(profile.environment) || !!profile.processProfile?.scriptMode;
-      manual.checked = manual.disabled || profile.approvalMode !== "Auto";
+      field("environment").value = profile.environment;
+      field("approvalMode").value = profile.approvalMode ?? "Manual";
+      constrainApproval();
       const process = profile.processProfile;
       field("bindingMode").options[1].disabled = !process;
       field("bindingMode").value = process?.credentialReference ? "typed" : "legacy";
@@ -364,7 +389,8 @@
       profile.permissions = list("scopes");
       if (field("ttl").value) profile.maxTtlSeconds = Number(field("ttl").value);
       else delete profile.maxTtlSeconds;
-      profile.approvalMode = field("manual").checked ? "Manual" : "Auto";
+      profile.environment = field("environment").value;
+      profile.approvalMode = field("approvalMode").value;
       if (field("bindingMode").value === "typed") {
         if (!profile.processProfile || !field("credentialReference").value.trim()) {
           notify("Vyplňte odkaz na typovaný údaj.", true); return;

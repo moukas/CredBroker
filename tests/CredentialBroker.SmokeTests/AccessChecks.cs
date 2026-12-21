@@ -1,3 +1,4 @@
+using CredentialBroker.BrokerHost;
 using CredentialBroker.Contracts;
 using CredentialBroker.Core;
 using CredentialBroker.Infrastructure;
@@ -10,10 +11,38 @@ internal static class AccessChecks
     const string Id = "local/demo/env-check";
     static ResourceDefinition Demo => new FakeRegistry().Find(Id)!;
 
+    private sealed class Capture : HttpMessageHandler
+    {
+        public string? Body;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Check(request.Method == HttpMethod.Post, "Expected POST.");
+            Body = await request.Content!.ReadAsStringAsync(ct);
+            return new(System.Net.HttpStatusCode.OK);
+        }
+    }
+
+    private static async Task Webhook()
+    {
+        foreach (var url in new[] { "http://example.test", "file:///example", "https://a:b@example.test", "invalid" })
+            Check(ApprovalWebhook.Endpoint(url) == null, "Unsafe webhook URL.");
+        var capture = new Capture();
+        using var client = new HttpClient(capture);
+        var target = ApprovalWebhook.Endpoint("https://example.test/api/webhook/test")!;
+        await ApprovalWebhook.SendAsync(client, target, 4, default);
+        Check(capture.Body == """{"pending":4,"highVolume":false}""", "Unexpected webhook data.");
+        await ApprovalWebhook.SendAsync(client, target, 5, default);
+        Check(capture.Body == """{"pending":5,"highVolume":true}""", "Missing warning.");
+    }
+
     public static void Register(List<(string Name, Func<Task> Run)> tests)
     {
         tests.AddRange([
+            ("Webhook sends only a count and overload flag over HTTPS", Webhook),
             ("Policy matrix enforces environment, profile and approval ceilings", Policy),
+            ("Resource listing reports effective approval modes", ListingModes),
+            ("Identity approval fails closed and binds each single-use execution", IdentityApproval),
+            ("Identity approval revalidates after the identity prompt", IdentityRevalidation),
             ("32 concurrent retries share one process and one child grant", Retry),
             ("Approval can narrow consent to exactly one execution", Narrow),
             ("Denied requests cannot be approved or replayed as grants", Denial),
@@ -84,15 +113,27 @@ internal static class AccessChecks
     static Task Policy()
     {
         var policy = new DefaultPolicyEngine();
-        foreach (var (env, ceiling, manual) in new[] {
-            (BrokerEnvironment.LocalTest, 28800, false), (BrokerEnvironment.Dev, 14400, false),
-            (BrokerEnvironment.Sandbox, 900, true), (BrokerEnvironment.Staging, 3600, true),
-            (BrokerEnvironment.Prod, 1800, true) })
+        foreach (var (env, ceiling) in new[] {
+            (BrokerEnvironment.LocalTest, 28800), (BrokerEnvironment.Dev, 14400),
+            (BrokerEnvironment.Sandbox, 900), (BrokerEnvironment.Staging, 3600),
+            (BrokerEnvironment.Prod, 1800), (BrokerEnvironment.ProdAdmin, 1800) })
         {
-            var resource = Demo with { Environment = env };
             var input = new AccessRequestInput("session", Id, ["process.run"], int.MaxValue, DeliveryMode.ProcessEnv);
+            foreach (var mode in new[] { ApprovalMode.Auto, ApprovalMode.Manual, ApprovalMode.Identity })
+            {
+                var candidate = Demo with { Environment = env, ApprovalMode = mode };
+                var requiresApproval = mode != ApprovalMode.Auto || env is BrokerEnvironment.Prod or BrokerEnvironment.ProdAdmin;
+                var evaluated = policy.Evaluate(candidate, input);
+                Check(evaluated.Allowed && evaluated.RequiresApproval == requiresApproval, $"{env}/{mode}");
+                var reusable = policy.Evaluate(candidate, input with { Reusable = true });
+                Check(env == BrokerEnvironment.ProdAdmin ? !reusable.Allowed : reusable.Allowed && reusable.RequiresApproval,
+                    "Reuse must require approval and is forbidden for production administration.");
+                var script = candidate with { ProcessProfile = candidate.ProcessProfile! with { ScriptMode = "Token" } };
+                Check(policy.Evaluate(script, input).RequiresApproval, "Script must require approval.");
+            }
+            var resource = Demo with { Environment = env, ApprovalMode = ApprovalMode.Auto };
             var decision = policy.Evaluate(resource, input);
-            Check(decision.Allowed && decision.RequiresApproval == manual && decision.EffectiveTtlSeconds == ceiling, env.ToString());
+            Check(decision.Allowed && decision.EffectiveTtlSeconds == ceiling, env.ToString());
             Check(policy.ClampApprovalTtl(resource, ceiling, 11) == 11, "Approver cannot shorten access.");
             Check(policy.ClampApprovalTtl(resource, 12, 1000) == 12, "Approval expanded the request.");
             Check(policy.Evaluate(resource with { MaxTtlSeconds = 13 }, input).EffectiveTtlSeconds == 13, "Profile cap ignored.");
@@ -100,6 +141,110 @@ internal static class AccessChecks
             Check(!policy.Evaluate(resource, input with { Delivery = DeliveryMode.TemporaryFile }).Allowed, "Unexpected delivery.");
         }
         return Task.CompletedTask;
+    }
+
+    static Task ListingModes()
+    {
+        foreach (var env in new[] { BrokerEnvironment.LocalTest, BrokerEnvironment.Dev,
+                     BrokerEnvironment.Sandbox, BrokerEnvironment.Staging, BrokerEnvironment.Prod, BrokerEnvironment.ProdAdmin })
+        foreach (var mode in new[] { ApprovalMode.Auto, ApprovalMode.Manual, ApprovalMode.Identity })
+        {
+            var resource = Demo with { Environment = env, ApprovalMode = mode };
+            var runtime = new BrokerRuntime(new SingleResourceRegistry(resource), new DefaultPolicyEngine(),
+                new MemorySecretStore(), new CaptureProcessRunner(), new MemoryAuditSink());
+            // resources.list supplies the same ResourceView used by MCP resources_list and profiles_list.
+            var expected = env == BrokerEnvironment.ProdAdmin ? ApprovalMode.Identity :
+                env == BrokerEnvironment.Prod && mode == ApprovalMode.Auto ? ApprovalMode.Manual : mode;
+            Check(runtime.ListResources(Principal).Single().ApprovalMode == expected, $"Incorrect listing for {env}/{mode}.");
+        }
+        var scripted = Demo with { ApprovalMode = ApprovalMode.Auto,
+            ProcessProfile = Demo.ProcessProfile! with { ScriptMode = "Token" } };
+        var scriptRuntime = new BrokerRuntime(new SingleResourceRegistry(scripted), new DefaultPolicyEngine(),
+            new MemorySecretStore(), new CaptureProcessRunner(), new MemoryAuditSink());
+        Check(scriptRuntime.ListResources(Principal).Single().ApprovalMode == ApprovalMode.Manual, "Script listing must require manual approval.");
+        return Task.CompletedTask;
+    }
+
+    sealed class FakeIdentityVerifier(Func<IdentityChallenge, CancellationToken, Task<bool>> verify) : IIdentityVerifier
+    {
+        public readonly List<IdentityChallenge> Challenges = [];
+        public Task<bool> VerifyAsync(IdentityChallenge challenge, CancellationToken cancellationToken)
+        {
+            lock (Challenges) Challenges.Add(challenge);
+            return verify(challenge, cancellationToken);
+        }
+    }
+
+    static BrokerRuntime IdentityBroker(IIdentityVerifier? verifier = null) => new(
+        new SingleResourceRegistry(Demo with { Environment = BrokerEnvironment.ProdAdmin, ApprovalMode = ApprovalMode.Auto }),
+        new DefaultPolicyEngine(), new MemorySecretStore(), new CaptureProcessRunner(), new MemoryAuditSink(),
+        new MutableTimeProvider(), identityVerifier: verifier);
+
+    static async Task<(string Session, AccessRequestOutput Request)> IdentityRequest(BrokerRuntime broker)
+    {
+        var session = await broker.OpenSessionAsync(Principal, new("demo"), verifiedConversationId: "one");
+        var request = await broker.RequestAccessAsync(Principal, new(session.SessionId, Id, ["process.run"], 600, DeliveryMode.ProcessEnv));
+        Check(request.State == AccessRequestState.Pending && request.GrantId == null, "Identity request bypassed approval.");
+        return (session.SessionId, request);
+    }
+
+    static async Task IdentityApproval()
+    {
+        var unavailable = IdentityBroker();
+        var missing = await IdentityRequest(unavailable);
+        await Reject("identity_unavailable", () => unavailable.ApproveAsync(new(missing.Request.RequestId)));
+        Check(unavailable.Inventory().Grants.Length == 0, "Missing verifier issued a grant.");
+
+        var refusing = new FakeIdentityVerifier((_, _) => Task.FromResult(false));
+        var denied = IdentityBroker(refusing);
+        var deniedRequest = await IdentityRequest(denied);
+        await Reject("identity_denied", () => denied.ApproveAsync(new(deniedRequest.Request.RequestId)));
+        Check(denied.Inventory().Grants.Length == 0, "Failed identity verification issued a grant.");
+
+        var verifier = new FakeIdentityVerifier((_, _) => Task.FromResult(true));
+        var broker = IdentityBroker(verifier);
+        var first = await IdentityRequest(broker);
+        await Reject("single_use_only", () => broker.RequestAccessAsync(Principal,
+            new(first.Session, Id, ["process.run"], 600, DeliveryMode.ProcessEnv, Reusable: true)));
+        var grant = await broker.ApproveAsync(new(first.Request.RequestId, 90));
+        Check(!grant.IsConsent && verifier.Challenges.Count == 1, "Identity approval created reusable consent.");
+        var challenge = verifier.Challenges[0];
+        Check(challenge.RequestId == first.Request.RequestId && challenge.ResourceId == Id &&
+            !challenge.Reusable && challenge.TtlSeconds == 90, "Identity challenge did not bind the approval.");
+        await broker.RunProcessAsync(Principal, new(grant.Id));
+        await Reject("grant_consumed", () => broker.RunProcessAsync(Principal, new(grant.Id)));
+        var second = await IdentityRequest(broker);
+        var next = await broker.ApproveAsync(new(second.Request.RequestId));
+        await broker.RunProcessAsync(Principal, new(next.Id));
+        Check(verifier.Challenges.Count == 2 && verifier.Challenges[1].RequestId == second.Request.RequestId,
+            "A new execution reused a prior identity check.");
+        await broker.ReleaseGrantAsync(Principal, new(grant.Id));
+        await broker.ReleaseGrantAsync(Principal, new(next.Id));
+    }
+
+    static async Task IdentityRevalidation()
+    {
+        foreach (var change in new[] { "deny", "replace", "close" })
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var proceed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var verifier = new FakeIdentityVerifier((_, _) => { entered.TrySetResult(); return proceed.Task; });
+            var broker = IdentityBroker(verifier);
+            var request = await IdentityRequest(broker);
+            var approval = broker.ApproveAsync(new(request.Request.RequestId));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            switch (change)
+            {
+                case "deny": await broker.DenyAsync(new(request.Request.RequestId)); break;
+                case "replace": await broker.ReplaceRegistryAsync(new SingleResourceRegistry(
+                    Demo with { Environment = BrokerEnvironment.ProdAdmin, ApprovalMode = ApprovalMode.Manual }), () => {}, default); break;
+                case "close": await broker.CloseSessionAsync(Principal, new(request.Session)); break;
+            }
+            proceed.SetResult(true);
+            try { await approval; throw new InvalidOperationException($"Approval survived {change}."); }
+            catch (BrokerException e) when (e.Code is "invalid_state" or "profile_changed" or "session_expired" or "session_not_found") { }
+            Check(broker.Inventory().Grants.Length == 0, $"Grant survived {change} during identity verification.");
+        }
     }
 
     static async Task Retry()

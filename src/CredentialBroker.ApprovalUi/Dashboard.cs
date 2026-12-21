@@ -11,8 +11,14 @@ internal static class Dashboard
     static string Short(string? id) => id is { Length: > 9 } ? id[^8..] : id ?? "—";
     static string Time(DateTimeOffset date) => $"<time datetime='{date:O}'>{date.ToLocalTime():dd.MM. HH:mm:ss}</time>";
     static string Env(BrokerEnvironment env) => $"<span class='tag {env}'>{env switch {
-        BrokerEnvironment.Prod => "Produkce", BrokerEnvironment.Dev => "Vývoj", BrokerEnvironment.LocalTest => "Lokální",
+        BrokerEnvironment.ProdAdmin => "Produkce · správce", BrokerEnvironment.Prod => "Produkce", BrokerEnvironment.Dev => "Vývoj", BrokerEnvironment.LocalTest => "Lokální",
         _ => env.ToString() }}</span>";
+    static string Approval(ApprovalMode mode) => mode switch
+    {
+        ApprovalMode.Identity => "Ověření identity",
+        ApprovalMode.Auto => "Automaticky",
+        _ => "Ruční schválení"
+    };
     static string Hidden(string csrf) => $"<input type='hidden' name='csrf' value='{H(csrf)}'>";
     static string KindOptions() => string.Join("", CredentialCatalog.Kinds.Select(k =>
         $"<option value='{H(k.Kind)}' data-fields='{H(JsonSerializer.Serialize(k.Fields, new JsonSerializerOptions(JsonSerializerDefaults.Web)))}'>{H(k.Label)}</option>"));
@@ -98,7 +104,7 @@ internal static class Dashboard
             <div class="toolbar"><h2>Fronta žádostí</h2><div class="filters">
             <label class="search">{Icon("search")}<input type="search" id="search" aria-label="Hledat žádosti" placeholder="Klient, projekt nebo profil"></label>
             <select id="env" aria-label="Prostředí"><option value="">Všechna prostředí</option>
-            <option value="Prod">Produkce</option><option>Sandbox</option><option>Staging</option>
+            <option value="Prod">Produkce</option><option value="ProdAdmin">Produkce · správce</option><option>Sandbox</option><option>Staging</option>
             <option value="Dev">Vývoj</option><option value="LocalTest">Lokální</option></select></div></div>
             <noscript>Pro správu fronty zapněte JavaScript a obnovte stránku.</noscript>
             <div class="workspace"><div class="panel" id="queue">
@@ -158,7 +164,7 @@ internal static class Dashboard
             foreach (var p in group)
                 body.Append($"""
                     <div class="entry"><div class="line"><h3>{H(p.DisplayName)}</h3>{Env(p.Environment)}</div>
-                    <p>{H(p.Endpoint)} · {H(p.CredentialKind)} · {(p.ApprovalMode == ApprovalMode.Auto ? "Automaticky" : "Ruční schválení")}</p>
+                    <p>{H(p.Endpoint)} · {H(p.CredentialKind)} · {Approval(p.ApprovalMode)}</p>
                     <code>{H(p.Id)}</code><p>{H(string.Join(", ",p.AllowedOperations.Concat(p.Permissions ?? [])))}</p>
                     <small>{(p.ProcessExecutionImplemented ? "Proces dostupný" : "Proces není dostupný na této platformě")} {H(p.CredentialFields is { } fields ? string.Join(", ", fields.Select(f => f.EnvironmentVariable)) : p.ScriptMode ?? p.EnvironmentVariable)}</small>
                     <button class="editProfile" data-resource="{H(p.Id)}">Upravit profil</button></div>
@@ -218,7 +224,8 @@ internal static class Dashboard
     static string Detail(PendingRequestView r, string csrf)
     {
         var path = Uri.EscapeDataString(r.RequestId);
-        var conversation = r.Reusable && r.VerifiedConversation;
+        var identity = r.ApprovalMode == ApprovalMode.Identity;
+        var conversation = r.Reusable && r.VerifiedConversation && r.Environment != BrokerEnvironment.ProdAdmin;
         var extra = conversation ? """<button type="submit" class="secondary" name="reusable" value="true">Povolit pro konverzaci</button>""" : "";
         var ttl = r.RequestedTtlSeconds;
         return $"""
@@ -233,6 +240,7 @@ internal static class Dashboard
             <dt>Operace</dt><dd><code>{H(string.Join(", ", r.Operations))}</code></dd>
             <dt>Oprávnění profilu</dt><dd>{H(r.Permissions?.Length > 0 ? string.Join(", ", r.Permissions) : "Neuvedeno")}</dd>
             <dt>Předání</dt><dd>{H(r.ScriptMode != null ? "PowerShell · " + r.ScriptMode : r.Delivery == DeliveryMode.ProcessEnv ? "Proměnná procesu" : r.Delivery.ToString())}</dd>
+            <dt>Schválení</dt><dd>{Approval(r.ApprovalMode)}</dd>
             <dt>Typ údaje</dt><dd>{H(r.CredentialKind)}</dd>
             <dt>Proměnné prostředí</dt><dd>{H(string.Join(", ", r.EnvironmentVariables ?? []))}</dd>
             <dt>Spouštěný program</dt><dd>{H(r.Workload ?? "Není k dispozici")}</dd>
@@ -243,11 +251,11 @@ internal static class Dashboard
             <dt>Klient a identita</dt><dd>{H(r.PrincipalId)}</dd><dt>Relace</dt><dd>{H(r.SessionId)}</dd>
             <dt>Verze profilu</dt><dd>{H(r.Version)}</dd><dt>Přijato</dt><dd>{Time(r.CreatedAt)}</dd>
             </dl></details>
-            <form class="decision" action="/approve/{path}" method="post">{Hidden(csrf)}
+            <form class="decision" data-identity="{(identity ? "yes" : "no")}" action="/approve/{path}" method="post">{Hidden(csrf)}
             <div class="line"><label for="ttl-{path}">Platnost v sekundách</label>
             <input id="ttl-{path}" type="number" name="ttlSeconds" required min="1" max="{ttl}" value="{ttl}"></div>
             <small>Nejvýše {ttl} s{(r.Deadline is { } end ? " · nejdéle do " + Time(end) : "")}</small>
-            <div class="actions"><button type="submit" class="primary">{Icon("check")}Povolit jednou</button>{extra}</div>
+            <div class="actions"><button type="submit" class="primary">{Icon("check")}{(identity ? "Ověřit a povolit jednou" : "Povolit jednou")}</button>{extra}</div>
             {(conversation ? "<small>Pro konverzaci lze stejný profil použít opakovaně do konce platnosti.</small>" : "")}
             </form>
             <form class="deny" action="/deny/{path}" method="post">{Hidden(csrf)}
@@ -275,7 +283,14 @@ internal static class Dashboard
                 <small>Použití typovaného údaje nahradí původní statické a dynamické vazby profilu.</small>
                 </div>
                 <div id="bindings" class="stack"></div>
-                <label><input type="checkbox" name="manual">Vyžadovat ruční schválení</label>
+                <label>Prostředí<select name="environment">
+                    <option value="LocalTest">Lokální</option><option value="Dev">Vývoj</option>
+                    <option>Sandbox</option><option>Staging</option><option value="Prod">Produkce</option>
+                    <option value="ProdAdmin">Produkce · správce</option></select></label>
+                <label>Schválení přístupu<select name="approvalMode">
+                    <option value="Auto">Automaticky</option><option value="Manual">Ručně</option>
+                    <option value="Identity">S ověřením identity</option></select></label>
+                <small id="approvalHint"></small>
                 <button class="secondary">Připravit změny</button></form>
                 <p id="changes" role="status"></p>
                 <p>Zadávejte pouze odkazy na trezor. Změny profilů zruší jejich žádosti, oprávnění a běžící úlohy. Záloha se uloží s příponou .previous.</p>

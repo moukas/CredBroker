@@ -73,7 +73,7 @@ public sealed partial class BrokerRuntime
     private static string Digest(object value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, BrokerJson.Options)));
 
-    private static string VersionOf(ResourceDefinition resource) => Digest(new { policy = 3, resource });
+    private static string VersionOf(ResourceDefinition resource) => Digest(new { policy = 4, resource });
 
     private bool CurrentVersion(AccessRequestRecord request) =>
         _resources.Find(request.ResourceId) is { } current && Visible(current, request.PrincipalId) &&

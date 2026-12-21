@@ -1,0 +1,40 @@
+# Schvalování a oznámení
+
+Pravidlo vybírejte pro každý profil zvlášť. Stejný server může mít samostatný profil pro testy, produkční čtení a administraci. Produkční administraci je nutné výslovně označit jako `ProdAdmin`. Jméno ani oprávnění profilu ji automaticky neurčují.
+
+| Prostředí | Přípustné schválení | Horní limit |
+| --- | --- | --- |
+| LocalTest | Auto, Manual, Identity | 8 hodin |
+| Dev | Auto, Manual, Identity | 4 hodiny |
+| Staging | Auto, Manual, Identity | 60 minut |
+| Sandbox | Auto, Manual, Identity | 15 minut |
+| Prod | Manual, Identity | 30 minut |
+| ProdAdmin | Identity pro každé použití | 30 minut |
+
+- Výchozí režim je `Manual`. **Před aktualizací zkontrolujte starší profily Staging a Sandbox s `approvalMode: "Auto"`**. Jednorázová žádost teď může projít automaticky. V produkci broker vynutí alespoň ruční schválení i při chybně zadaném Auto.
+- Registrovaný skript s `scriptMode` i udělení opakovaného přístupu pro ověřenou konverzaci vyžadují alespoň ruční schválení. U ProdAdmin nelze opakovaný přístup udělit. Při změně pravidel mohou stará povolení vyžadovat novou žádost.
+- `Identity` znamená ruční potvrzení se systémovým ověřením uživatele. PIN se zadává pouze do systémového dialogu. Kontrolujte profil, operace a dobu přístupu. Zrušení, nedostupnost ověření nebo překročení 90 sekund přístup neudělí. Žádost můžete znovu posoudit, pokud stále platí.
+- Správa běží na lokálním HTTP rozhraní. Režim Manual spoléhá na důvěryhodné lokální prostředí. Systémové ověření chrání konkrétní schválení. Nechrání soubory ani procesy před kompromitovaným uživatelským účtem.
+
+## Nastavení ve Windows
+
+Ukončete starý broker z nabídky u hodin. Pro editaci registru spusťte v kořeni projektu v CMD následující příkazy.
+
+```bat
+set "CB_EDIT_REGISTRY=1"
+start.cmd
+```
+
+V **Nastavení** vyberte profil, **Prostředí** a **Schválení přístupu**. Uložte změny. Obsahuje-li stávající registr chráněný profil, uložení přes správu také vyžádá ověření. Po dokončení spusťte broker běžně v novém okně bez této proměnné. Zdrojový launcher při prvním spuštění vytvoří registr v `%LOCALAPPDATA%\CredentialBroker\config\resources.json`, pokud cestu neurčíte pomocí `CB_HOME` nebo `CB_RESOURCE_CONFIG`.
+
+## Systémové ověření
+
+- Windows 11 vyžaduje nastavené [Windows Hello](https://learn.microsoft.com/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync). Dostupnost lze po sestavení zkontrolovat příkazem `src\CredentialBroker.BrokerHost\bin\Release\net10.0\CredentialBroker.BrokerHost.exe --check-identity`. Kontrola nikoho neověří ani neudělí přístup.
+- Linux vyžaduje aktivní grafickou relaci běžného uživatele, [pkcheck](https://polkit.pages.freedesktop.org/polkit/pkcheck.1.html) a agenta polkit. Správce nainstaluje pravidlo příkazem `sudo install -m 0644 config/org.credbroker.verify.policy /usr/share/polkit-1/actions/`. Ponechte `auth_self` bez ukládání ověření. Broker odmítá tiché povolení i spuštění ověření pod rootem.
+- macOS používá [LocalAuthentication](https://developer.apple.com/documentation/localauthentication/lacontext) přes systémový Swift. Vyžaduje nainstalované vývojářské nástroje a interaktivní relaci.
+
+## Oznámení
+
+Windows zobrazuje v oznamovací oblasti štít s počtem žádostí, nad devět zobrazí 9+. Kliknutí na upozornění otevře konkrétní žádost. Při pěti a více čekajících žádostech se zobrazí varování. Pokud systém oznámení skryje, otevřete frontu přímo z ikony. Linux a macOS mají volitelná oznámení přes `CB_DESKTOP_NOTIFICATIONS=1` a nástroje notify-send nebo osascript.
+
+Pro volitelné upozornění na telefon nastavte v prostředí brokeru `CB_HA_WEBHOOK_URL` na úplnou HTTPS adresu vlastního webhooku Home Assistantu. Adresu uchovávejte jako tajný údaj. V Home Assistantu nastavte automatizaci, která po přijetí POST zobrazí počet na telefonu. Ukázka celého těla zprávy je `{"pending":5,"highVolume":true}`. Broker hlásí nové čekající žádosti nejvýše jednou za deset sekund, nesleduje přesměrování a neodesílá identifikátory ani hodnoty credentials. Webhook neslouží ke schvalování ani k synchronizaci stavu fronty. Bez konfigurace se nic neodesílá.

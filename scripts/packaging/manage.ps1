@@ -108,7 +108,9 @@ switch ($Action) {
         Set-Content -LiteralPath $marker -Value 'CredentialBroker per-user installation' -Encoding utf8NoBOM
         foreach ($file in @('broker.sh','tray.ps1')) {
             $content = (Get-Content -LiteralPath (Join-Path $target "runtime/$file") -Raw).Replace("`r`n","`n")
-            [IO.File]::WriteAllText((Join-Path $Root $file), $content)
+            # Windows PowerShell 5.1 needs a BOM to read the Czech tray labels correctly.
+            $encoding = if ($file -eq 'tray.ps1') { [Text.UTF8Encoding]::new($true) } else { [Text.UTF8Encoding]::new($false) }
+            [IO.File]::WriteAllText((Join-Path $Root $file), $content, $encoding)
         }
         if (-not $IsWindows) {
             & chmod -R u+X (Join-Path $target 'BrokerHost') (Join-Path $target 'ApprovalUi') (Join-Path $target 'Cli') (Join-Path $target 'Mcp')
