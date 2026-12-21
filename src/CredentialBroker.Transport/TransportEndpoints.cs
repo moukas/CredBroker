@@ -8,6 +8,9 @@ public enum LocalTransportKind
 
 public sealed record LocalTransportEndpoint(LocalTransportKind Kind, string Address)
 {
+    public string? PinPath { get; init; }
+    public bool IsAdmin { get; init; }
+    internal volatile byte[]? LocalPin;
     public override string ToString() => $"{Kind}:{Address}";
 }
 
@@ -24,7 +27,7 @@ public static class TransportEndpoints
             var instance = Environment.GetEnvironmentVariable("CB_PIPE_INSTANCE");
             if (!string.IsNullOrEmpty(instance))
                 prefix += "-" + Guid.ParseExact(instance, "N").ToString("N");
-            return new LocalTransportEndpoint(LocalTransportKind.NamedPipe, prefix);
+            return new LocalTransportEndpoint(LocalTransportKind.NamedPipe, prefix) { IsAdmin = admin, PinPath = Path.Combine(home, prefix + ".pin") };
         }
 
         var configured = Environment.GetEnvironmentVariable("CB_RUNTIME_DIR");
@@ -46,6 +49,6 @@ public static class TransportEndpoints
             throw new PathTooLongException(
                 $"Unix socket path is too long: '{path}'. Set CB_RUNTIME_DIR to a shorter private directory.");
 
-        return new LocalTransportEndpoint(LocalTransportKind.UnixDomainSocket, path);
+        return new LocalTransportEndpoint(LocalTransportKind.UnixDomainSocket, path) { IsAdmin = admin, PinPath = path + ".pin" };
     }
 }

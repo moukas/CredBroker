@@ -4,7 +4,7 @@ using CredentialBroker.Contracts;
 using CredentialBroker.Transport;
 
 var home = BrokerPaths.ResolveHome();
-var adminToken = Environment.GetEnvironmentVariable("CB_ADMIN_TOKEN");
+var adminToken = LocalLaunch.AdminToken();
 var admin = new LocalRpcClient(TransportEndpoints.Admin(home), "local-admin-cli", adminToken: adminToken);
 
 var pretty = new JsonSerializerOptions(BrokerJson.Options) { WriteIndented = true };

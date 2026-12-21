@@ -36,6 +36,8 @@ var tests = new List<(string Name, Func<Task> Run)>
 };
 
 AccessChecks.Register(tests);
+tests.Add(("TLS rejects substituted pins before RPC and supports parallel clients", TransportSecurityChecks.Run));
+tests.Add(("Security policies, revisions, invalidation and identity", SecurityChecks.Run));
 tests.Add(("Proposal password generation and literal dotenv selectors", ProposalChecks.Run));
 tests.Add(("Vault lifecycle and revision checks", VaultChecks.Run));
 tests.Add(("Create access safely in one operation", WizardChecks.Run));

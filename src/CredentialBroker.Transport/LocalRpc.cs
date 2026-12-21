@@ -1,3 +1,6 @@
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Security.Principal;
@@ -31,7 +34,8 @@ public sealed class LocalRpcClient
         object? payload = null,
         CancellationToken cancellationToken = default)
     {
-        await using var stream = await ConnectAsync(cancellationToken);
+        await using var transport = await ConnectAsync(cancellationToken);
+        await using var stream = await LocalTls.Connect(transport, _endpoint, _adminToken, cancellationToken);
         using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
 
@@ -74,7 +78,7 @@ public sealed class LocalRpcClient
                 ".",
                 _endpoint.Address,
                 PipeDirection.InOut,
-                PipeOptions.Asynchronous,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
                 TokenImpersonationLevel.Identification);
             try
             {
@@ -109,16 +113,29 @@ public sealed class LocalRpcServer
 
     public LocalRpcServer(
         LocalTransportEndpoint endpoint,
-        Func<RpcRequest, CancellationToken, Task<object?>> handler)
+        Func<RpcRequest, CancellationToken, Task<object?>> handler, string? adminToken = null)
     {
         _endpoint = endpoint;
         _handler = handler;
+        _admin = adminToken;
     }
 
-    public Task RunAsync(CancellationToken cancellationToken) =>
-        _endpoint.Kind == LocalTransportKind.NamedPipe
-            ? RunNamedPipeAsync(cancellationToken)
-            : RunUnixSocketAsync(cancellationToken);
+    private readonly string? _admin;
+    private SslStreamCertificateContext? _context;
+
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        if (_endpoint.Kind == LocalTransportKind.UnixDomainSocket)
+            Directory.CreateDirectory(Path.GetDirectoryName(_endpoint.Address)!);
+        using var cert = LocalTls.Create(_endpoint, _admin);
+        try
+        {
+            _context = SslStreamCertificateContext.Create(cert, null, offline: true);
+            if (_endpoint.Kind == LocalTransportKind.NamedPipe) await RunNamedPipeAsync(cancellationToken);
+            else await RunUnixSocketAsync(cancellationToken);
+        }
+        finally { LocalTls.DeleteKey(cert); }
+    }
 
     private async Task RunNamedPipeAsync(CancellationToken cancellationToken)
     {
@@ -185,6 +202,22 @@ public sealed class LocalRpcServer
     private async Task HandleClientAsync(Stream stream, LocalPeerIdentity peer, CancellationToken cancellationToken)
     {
         await using var ownedStream = stream;
+        await using var secure = new SslStream(stream, true);
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions {
+                ServerCertificateContext = _context, EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                AllowRenegotiation = false, AllowTlsResume = false
+            }, deadline.Token);
+            await ReadRequestAsync(secure, peer, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or AuthenticationException or OperationCanceledException) { }
+    }
+
+    private async Task ReadRequestAsync(Stream stream, LocalPeerIdentity peer, CancellationToken cancellationToken)
+    {
         using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
 

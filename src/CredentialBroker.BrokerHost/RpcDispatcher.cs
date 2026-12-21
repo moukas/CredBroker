@@ -7,6 +7,7 @@ namespace CredentialBroker.BrokerHost;
 
 public sealed class RpcDispatcher
 {
+    private readonly Action<SecurityPreferences>? _saveSecurity;
     private readonly AdminSettings? _settings;
     private readonly BrokerRuntime _runtime;
     private readonly BrokerHostInfo _hostInfo;
@@ -17,9 +18,10 @@ public sealed class RpcDispatcher
         BrokerRuntime runtime,
         BrokerHostInfo hostInfo,
         ClientPairingStore clients,
-        AdminTokenAuthenticator adminAuth, AdminSettings? settings = null)
+        AdminTokenAuthenticator adminAuth, AdminSettings? settings = null, Action<SecurityPreferences>? saveSecurity = null)
     {
         _settings = settings;
+        _saveSecurity = saveSecurity;
         _runtime = runtime;
         _hostInfo = hostInfo;
         _clients = clients;
@@ -90,8 +92,15 @@ public sealed class RpcDispatcher
     public Task<object?> HandleAdminAsync(RpcRequest request, CancellationToken cancellationToken)
     {
         _adminAuth.Authenticate(request.AdminToken);
+        if (request.Method is "admin.client.pair" or "admin.conversation.bind" && _runtime.Security.VerifyPairing)
+            return PairVerifiedAsync(request, cancellationToken);
         return request.Method switch
         {
+            "admin.security" => Box(SecurityFile.Status(_runtime.Security, cancellationToken)),
+            "admin.security.save" when _saveSecurity != null => Box(_runtime.SetSecurityAsync(
+                Deserialize<SecurityPreferences>(request.Payload), _saveSecurity, cancellationToken)),
+            "admin.security.test" => VerifyOperatorAsync("Zkouška ověření identity", cancellationToken),
+            "admin.security.unlock" => VerifyOperatorAsync("Odemknout správu", cancellationToken),
             "admin.health" => Task.FromResult<object?>(new
             {
                 status = "ok",
@@ -141,6 +150,25 @@ public sealed class RpcDispatcher
                 cancellationToken)),
             _ => throw new BrokerException("method_not_found", $"Unknown admin method '{request.Method}'.")
         };
+    }
+
+    private async Task<object?> VerifyOperatorAsync(string reason, CancellationToken ct)
+    {
+        await _runtime.VerifyOperatorAsync(reason, ct);
+        return new SimpleStatusOutput(true, "verified");
+    }
+
+    private async Task<object?> PairVerifiedAsync(RpcRequest request, CancellationToken ct)
+    {
+        if (request.Method == "admin.client.pair")
+        {
+            var input = Deserialize<PairClientInput>(request.Payload);
+            await _runtime.VerifyOperatorAsync("Spárovat aplikaci · " + input.ClientId, ct);
+            return _clients.Pair(request.PrincipalId, input);
+        }
+        var bind = Deserialize<BindConversationInput>(request.Payload);
+        await _runtime.VerifyOperatorAsync("Připojit konverzaci · " + bind.ClientId + " · " + bind.ConversationId, ct);
+        return _clients.Bind(request.PrincipalId, bind);
     }
 
     private async Task<object?> CreateAccessAsync(JsonElement payload, CancellationToken ct)

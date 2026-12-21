@@ -35,8 +35,10 @@ public sealed partial class BrokerRuntime
         IAuditSink audit,
         TimeProvider? timeProvider = null,
         IBrokerStateStore? stateStore = null,
-        IIdentityVerifier? identityVerifier = null)
+        IIdentityVerifier? identityVerifier = null, SecurityPreferences? security = null)
     {
+        _security = security ?? new();
+        if (!_security.Valid()) throw new InvalidDataException("Invalid security settings.");
         _identityVerifier = identityVerifier;
         _resources = resources;
         _policies = policies;
@@ -58,7 +60,7 @@ public sealed partial class BrokerRuntime
                 r.Environment,
                 r.AllowedOperations,
                 r.AllowedDeliveries,
-                DefaultPolicyEngine.EffectiveMode(r),
+                Mode(r),
                 r.ProcessProfile is { } profile && SupportsPlatform(profile), r.ServerId ?? r.Id.Split('/')[0], r.Endpoint ?? "",
                 r.ProfileId ?? r.Id, r.CredentialKind, r.Permissions,
                 DeliveryFields(r)?.First().EnvironmentVariable ?? r.ProcessProfile?.StaticSecretBindings.Keys.FirstOrDefault() ??
@@ -110,6 +112,7 @@ public sealed partial class BrokerRuntime
     {
         SessionRecord session;
         ResourceDefinition resource;
+        var policy = Security;
         long credentialRevision;
 
         lock (_gate)
@@ -122,6 +125,8 @@ public sealed partial class BrokerRuntime
 
         if (!Visible(resource, principalId))
             throw new BrokerException("resource_not_found", $"Unknown resource '{input.ResourceId}'.");
+        if (resource.Environment == BrokerEnvironment.Prod && input.Reusable && !policy.AllowProdConversation)
+            throw new BrokerException("single_use_only", "Production conversation grants are disabled.");
         if (resource.Environment == BrokerEnvironment.ProdAdmin && input.Reusable)
             throw new BrokerException("single_use_only", "Production administration requires a fresh identity check per use.");
         if (input.Reusable && (!session.VerifiedConversation || input.Delivery != DeliveryMode.ProcessEnv))
@@ -129,6 +134,8 @@ public sealed partial class BrokerRuntime
         if (input.Reusable && resource.ProcessProfile?.AllowAdditionalArguments == true)
             throw new BrokerException("variable_workload", "Reusable consent requires a fixed command.");
         var decision = _policies.Evaluate(resource, input);
+        if (policy.Minimum(resource.Environment) != ApprovalMode.Auto)
+            decision = decision with { RequiresApproval = true };
         if (!decision.Allowed)
         {
             await AuditAsync("access.request", principalId, session.Project, resource.Id, session.Id, null, null, null,
@@ -203,7 +210,7 @@ public sealed partial class BrokerRuntime
 
             GetSessionLocked(principalId, input.SessionId);
             CheckVersion(request);
-            if (credentialRevision != CredentialRevision(resource))
+            if (policy != Security || credentialRevision != CredentialRevision(resource))
                 throw new BrokerException("profile_changed", "A credential changed during the request. Retry with the current profile.");
             _requests.Add(request.Id, request);
             if (!string.IsNullOrWhiteSpace(input.IdempotencyKey))
@@ -283,12 +290,12 @@ public sealed partial class BrokerRuntime
                         r.Reason,
                         r.RequestedTtlSeconds,
                         r.CreatedAt, _sessions[r.SessionId].ConversationId, _sessions[r.SessionId].VerifiedConversation,
-                        r.Reusable, resource.Endpoint, resource.ProfileId ?? resource.Id, r.ProfileVersion, resource.ProcessProfile?.ScriptMode,
+                        r.Reusable && (resource.Environment != BrokerEnvironment.Prod || Security.AllowProdConversation), resource.Endpoint, resource.ProfileId ?? resource.Id, r.ProfileVersion, resource.ProcessProfile?.ScriptMode,
                         Workload(resource.ProcessProfile), resource.Permissions, r.SessionId,
                         r.CredentialExpiry < _sessions[r.SessionId].ExpiresAt ? r.CredentialExpiry : _sessions[r.SessionId].ExpiresAt, resource.CredentialKind,
                         DeliveryFields(resource)?.Select(f => f.EnvironmentVariable).ToArray() ??
                         resource.ProcessProfile?.StaticSecretBindings.Keys.Concat(resource.ProcessProfile.AllowedDynamicEnvironmentVariables).ToArray(),
-                        DefaultPolicyEngine.EffectiveMode(resource) == ApprovalMode.Identity ? ApprovalMode.Identity : ApprovalMode.Manual);
+                        Mode(resource) == ApprovalMode.Identity ? ApprovalMode.Identity : ApprovalMode.Manual);
                 })
                 .Concat(PendingProposalsLocked()).OrderBy(r => r.CreatedAt).ToArray();
         }
@@ -306,7 +313,7 @@ public sealed partial class BrokerRuntime
             var pending = PendingApproval(input);
             request = pending.Request;
             var resource = pending.Resource;
-            if (DefaultPolicyEngine.EffectiveMode(resource) == ApprovalMode.Identity)
+            if (Mode(resource) == ApprovalMode.Identity)
                 challenge = new(request.Id, resource.Id, request.PrincipalId, request.Operations.ToArray(),
                     pending.Ttl, input.Reusable, _sessions[request.SessionId].ConversationId, resource.Environment,
                     Workload(resource.ProcessProfile));
@@ -548,7 +555,7 @@ public sealed partial class BrokerRuntime
                     : TypedCredentials.Prefix + resource.CredentialKind;
                 if (kind != expected) throw TypedCredentials.Mismatch();
             }
-            if (_secrets is IManagedSecretStore)
+            if (_secrets is IManagedSecretStore || Security.VerifyEdits)
                 await AuthorizeVaultAsync(input.Reference, input.ExpectedRevision, previous, "replace", cancellationToken);
             var metadata = CreateMetadata(input.Reference, input.OwnerProject, kind, UtcNow(), input.TtlSeconds,
                 input.ExpiresAt, detected, previous) with { ImportOrigin = origin };

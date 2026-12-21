@@ -92,13 +92,14 @@ public sealed partial class AdminSettings(string path, string auditPath)
             await File.WriteAllTextAsync(stage, document.Json, ct);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             var next = new JsonResourceRegistry(stage);
+            var securityRevision = runtime.Security.Revision;
             await runtime.AuthorizeRegistryEditAsync(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Json))), ct, requireIdentity);
             await runtime.ReplaceRegistryAsync(next, () =>
             {
                 if (document.Revision != Current().Revision)
                     throw new BrokerException("stale_registry", "Registry changed during validation.");
                 File.Replace(stage, path, path + ".previous");
-            }, ct, resourceId);
+            }, ct, resourceId, securityRevision);
             return new(true, "saved");
         }
         finally

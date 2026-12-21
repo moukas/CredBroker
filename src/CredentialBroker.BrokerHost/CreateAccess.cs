@@ -91,13 +91,19 @@ public sealed partial class AdminSettings
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             var next = new JsonResourceRegistry(stage);
             var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+            var securityRevision = runtime.Security.Revision;
             await runtime.AuthorizeRegistryEditAsync(digest, ct, !_enabled && input.Executable != null, profile);
             await runtime.AddProfileAsync(next, profile.Id, new(reference, kind.Kind, input.Fields, input.ClientId, input.TtlSeconds, ExpiresAt: input.ExpiresAt), () =>
             {
                 if (current.Revision != Current().Revision)
                     throw new BrokerException("stale_registry", "Reload the registry.");
                 File.Replace(stage, path, path + ".previous");
-            }, ct, origin, checkSession);
+            }, ct, origin, () =>
+            {
+                if (securityRevision != runtime.Security.Revision)
+                    throw new BrokerException("stale_security", "Security preferences changed.");
+                checkSession?.Invoke();
+            });
             return new(true, profile.Id);
         }
         finally

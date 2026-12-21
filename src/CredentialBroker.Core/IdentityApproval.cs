@@ -19,7 +19,7 @@ public sealed partial class BrokerRuntime
     // Include all edits: adding a second profile could also expose an existing credential.
     public Task AuthorizeRegistryEditAsync(string revision, CancellationToken ct, bool requireIdentity = false, ResourceDefinition? added = null)
     {
-        if (!requireIdentity && !_resources.List().Any(r => DefaultPolicyEngine.EffectiveMode(r) == ApprovalMode.Identity))
+        if (!Security.VerifyEdits && !requireIdentity && !_resources.List().Any(r => Mode(r) == ApprovalMode.Identity))
             return Task.CompletedTask;
         if (added != null)
             return VerifyIdentityAsync(new IdentityChallenge(revision, added.DisplayName, added.AllowedClients.Single(),
@@ -58,7 +58,7 @@ public sealed partial class BrokerRuntime
             throw new BrokerException("invalid_state", $"Request is {request.State}, not pending.");
         var session = GetSessionLocked(request.PrincipalId, request.SessionId);
         var resource = CheckVersion(request);
-        if (input.Reusable && resource.Environment == BrokerEnvironment.ProdAdmin)
+        if (input.Reusable && (resource.Environment == BrokerEnvironment.ProdAdmin || resource.Environment == BrokerEnvironment.Prod && !Security.AllowProdConversation))
             throw new BrokerException("single_use_only", "Production administration is single-use.");
         if (input.Reusable && (!request.Reusable || !session.VerifiedConversation))
             throw new BrokerException("invalid_consent", "This request only allows a single use.");

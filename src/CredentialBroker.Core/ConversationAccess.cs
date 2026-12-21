@@ -41,13 +41,15 @@ public sealed partial class BrokerRuntime
                 _resources.Find(r.Id) is { } current && VersionOf(r) == VersionOf(current));
     }
 
-    public async Task ReplaceRegistryAsync(IResourceRegistry next, Action commit, CancellationToken cancellationToken, string? resourceId = null)
+    public async Task ReplaceRegistryAsync(IResourceRegistry next, Action commit, CancellationToken cancellationToken, string? resourceId = null, string? securityRevision = null)
     {
         await _editing.WaitAsync(cancellationToken);
         try
         {
             lock (_gate)
             {
+                if (securityRevision != null && securityRevision != Security.Revision)
+                    throw new BrokerException("stale_security", "Security preferences changed.");
                 InvalidateLocked(r => next.Find(r.Id) is not { } current || VersionOf(current) != VersionOf(r));
                 commit();
                 _resources = next;

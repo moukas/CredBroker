@@ -29,7 +29,9 @@ if (args is ["--check-identity"])
 var home = BrokerPaths.ResolveHome();
 Directory.CreateDirectory(home);
 using var instanceLock = BrokerInstanceLock.Acquire(home);
-var adminAuth = new AdminTokenAuthenticator(Environment.GetEnvironmentVariable("CB_ADMIN_TOKEN"));
+var supervised = Environment.GetEnvironmentVariable("CB_ADMIN_STDIN") == "1";
+var adminToken = LocalLaunch.AdminToken();
+var adminAuth = new AdminTokenAuthenticator(adminToken);
 
 var configPath = Environment.GetEnvironmentVariable("CB_RESOURCE_CONFIG");
 if (string.IsNullOrWhiteSpace(configPath))
@@ -48,8 +50,9 @@ var audit = new JsonlAuditSink(Path.Combine(home, "audit"));
 var runner = new BasicProcessRunner();
 
 var stateStore = new JsonBrokerStateStore(home);
+var security = new SecurityFile(home);
 var runtime = new BrokerRuntime(registry, policy, vault, runner, audit, stateStore: stateStore,
-    identityVerifier: new SystemIdentityVerifier());
+    identityVerifier: new SystemIdentityVerifier(), security: security.Load());
 using var queueSignal = OperatingSystem.IsWindows() &&
     Guid.TryParseExact(Environment.GetEnvironmentVariable("CB_QUEUE_SIGNAL"), "N", out var signalId) &&
     EventWaitHandle.TryOpenExisting($"CredBroker-{signalId:N}", out var signal) ? signal : null;
@@ -67,9 +70,9 @@ var hostInfo = new BrokerHostInfo(
     publicEndpoint,
     adminEndpoint);
 var dispatcher = new RpcDispatcher(runtime, hostInfo, clients, adminAuth,
-    new AdminSettings(configPath, Path.Combine(home, "audit", "audit.jsonl")));
+    new AdminSettings(configPath, Path.Combine(home, "audit", "audit.jsonl")), security.Save);
 var publicServer = new LocalRpcServer(publicEndpoint, dispatcher.HandlePublicAsync);
-var adminServer = new LocalRpcServer(adminEndpoint, dispatcher.HandleAdminAsync);
+var adminServer = new LocalRpcServer(adminEndpoint, dispatcher.HandleAdminAsync, adminToken);
 
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -77,6 +80,9 @@ Console.CancelKeyPress += (_, e) =>
     e.Cancel = true;
     shutdown.Cancel();
 };
+
+// Only the tray owns this inherited input. Its exit also ends a supervised broker.
+if (supervised) _ = Task.Run(() => { Console.ReadLine(); shutdown.Cancel(); });
 
 var sweeper = Task.Run(async () =>
 {
@@ -98,12 +104,12 @@ Console.Error.WriteLine("Press Ctrl+C to stop.");
 
 try
 {
-    await Task.WhenAll(
-        publicServer.RunAsync(shutdown.Token),
-        adminServer.RunAsync(shutdown.Token),
-        ApprovalWebhook.RunAsync(runtime, shutdown.Token),
-        UnixNotifications.RunAsync(runtime, shutdown.Token),
-        sweeper);
+    var listeners = new[] { publicServer.RunAsync(shutdown.Token), adminServer.RunAsync(shutdown.Token) };
+    var services = new[] { ApprovalWebhook.RunAsync(runtime, shutdown.Token),
+        UnixNotifications.RunAsync(runtime, shutdown.Token), sweeper };
+    await Task.WhenAny(listeners);
+    shutdown.Cancel();
+    await Task.WhenAll(listeners.Concat(services));
 }
 catch (OperationCanceledException)
 {

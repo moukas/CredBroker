@@ -59,9 +59,11 @@ public sealed partial class BrokerRuntime
         var ids = affected.Select(r => r.Id).ToHashSet();
         if (revision != null && revision != VaultRevision(current, ListResources().Where(p => ids.Contains(p.Id))))
             throw new BrokerException("stale_vault", "The credential or affected profiles have changed.");
-        if (affected.FirstOrDefault(r => DefaultPolicyEngine.EffectiveMode(r) == ApprovalMode.Identity) is { } protectedProfile)
+        if (affected.FirstOrDefault(r => Mode(r) == ApprovalMode.Identity) is { } protectedProfile)
             await VerifyIdentityAsync(new IdentityChallenge(NewId("vault"), protectedProfile.DisplayName,
                 "local-admin", ["vault." + action], 0, false, null, protectedProfile.Environment, null), ct);
+        else if (Security.VerifyEdits)
+            await VerifyOperatorAsync("Změna v trezoru · " + action, ct);
     }
 
     private static SecretMetadata Changed(SecretMetadata metadata, string action, DateTimeOffset now) =>
