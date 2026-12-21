@@ -1,3 +1,4 @@
+global using System.IO;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,21 +6,33 @@ using CredentialBroker.Contracts;
 using CredentialBroker.Transport;
 using Microsoft.AspNetCore.Http.Features;
 
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.Configure<FormOptions>(options => options.MemoryBufferThreshold = 128 * 1024);
-var port = int.TryParse(Environment.GetEnvironmentVariable("CB_UI_PORT"), out var configuredPort) ? configuredPort : 17643;
-var originUrl = $"http://127.0.0.1:{port}";
-builder.WebHost.UseUrls(originUrl);
-var app = builder.Build();
-
+var testHttp = args.Contains("--test-http") && Environment.GetEnvironmentVariable("CB_TEST_HTTP") == "1"
+    && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CB_HOME"));
+Dashboard.Desktop = !testHttp;
 var home = BrokerPaths.ResolveHome();
-var adminToken = Environment.GetEnvironmentVariable("CB_ADMIN_TOKEN");
+var adminToken = LocalLaunch.AdminToken();
+foreach (var key in new[] { "CB_VAULT_PASSPHRASE", "CB_CLIENT_TOKEN", "CB_ENV_FILE", "CB_HA_WEBHOOK_URL",
+    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_USER_DATA_FOLDER",
+    "WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER", "WEBVIEW2_WAIT_FOR_SCRIPT_DEBUGGER" })
+    Environment.SetEnvironmentVariable(key, null);
 var admin = new LocalRpcClient(TransportEndpoints.Admin(home), "local-approval-ui", adminToken: adminToken);
 var csrfToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+var desktop = new DesktopServer(admin, csrfToken);
+var builder = WebApplication.CreateBuilder(Array.Empty<string>());
+builder.Services.Configure<FormOptions>(options => options.MemoryBufferThreshold = 128 * 1024);
+var port = int.TryParse(Environment.GetEnvironmentVariable("CB_UI_PORT"), out var configuredPort) ? configuredPort : 17643;
+var originUrl = testHttp ? $"http://127.0.0.1:{port}" : DesktopServer.Origin;
+if (testHttp) builder.WebHost.UseUrls(originUrl);
+else
+{
+    builder.Logging.ClearProviders();
+    builder.Services.AddSingleton<Microsoft.AspNetCore.Hosting.Server.IServer>(desktop);
+}
+var app = builder.Build();
 
 app.Use(async (context, next) =>
 {
-    if (!string.Equals(context.Request.Host.Value, $"127.0.0.1:{port}", StringComparison.Ordinal))
+    if (!string.Equals(context.Request.Host.Value, new Uri(originUrl).Authority, StringComparison.Ordinal))
     {
         context.Response.StatusCode = 403;
         return;
@@ -35,7 +48,7 @@ app.Use(async (context, next) =>
     catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
     catch (Exception ex) when (!context.Response.HasStarted)
     {
-        var conflict = ex is RpcCallException { Code: "invalid_state" or "grant_not_found" or "session_not_found"
+        var conflict = ex is RpcCallException { Code: "stale_security" or "invalid_state" or "grant_not_found" or "session_not_found"
             or "profile_changed" or "client_not_paired" or "request_not_found" or "credential_expired" or "stale_vault" or "secret_not_found" };
         context.Response.StatusCode = conflict ? 409 : ex is RpcCallException ? 400 : 503;
         var message = ex is RpcCallException { Code: "stale_vault" or "secret_not_found" } ? "Údaj nebo propojené profily se změnily. Otevřete položku znovu."
@@ -82,7 +95,8 @@ async Task<IResult> DashboardResult(bool partial, CancellationToken ct)
     var vault = await admin.CallAsync<VaultItem[]>("admin.vault.list", cancellationToken: ct);
     var settings = partial ? null : await admin.CallAsync<RegistryDocument>("admin.settings", cancellationToken: ct);
     var advanced = partial ? await admin.CallAsync<bool>("admin.settings.enabled", cancellationToken: ct) : settings!.Revision.Length > 0;
-    return Results.Content(Dashboard.Render(snapshot, clients, audit, csrfToken, settings, vault, advanced), "text/html; charset=utf-8");
+    var security = partial ? null : await admin.CallAsync<SecurityStatus>("admin.security", cancellationToken: ct);
+    return Results.Content(Dashboard.Render(snapshot, clients, audit, csrfToken, settings, vault, advanced, security), "text/html; charset=utf-8");
 }
 
 app.MapGet("/", (CancellationToken ct) => DashboardResult(false, ct));
@@ -131,7 +145,7 @@ app.MapPost("/approve/{requestId}", async (string requestId, HttpRequest request
 
     await admin.CallAsync<GrantRecord>(
         "admin.request.approve",
-        new ApproveRequestInput(requestId, ttl, Environment.UserName, form["reusable"] == "true"));
+        new ApproveRequestInput(requestId, ttl, Environment.UserName, form["reusable"] == "true"), request.HttpContext.RequestAborted);
 
     return Done(request);
 });
@@ -255,6 +269,18 @@ app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
     if (form["confirm"] != "yes") return Results.BadRequest("Potvrďte změnu.");
     switch (action)
     {
+        case "verify":
+            await admin.CallAsync<SimpleStatusOutput>("admin.security.test", cancellationToken: request.HttpContext.RequestAborted);
+            break;
+        case "security":
+            ApprovalMode Minimum(string key) => Enum.TryParse<ApprovalMode>(form[key].ToString(), out var m) ? m : (ApprovalMode)(-1);
+            var prefs = new SecurityPreferences(id, form.ContainsKey("verifyOpen"), form.ContainsKey("verifyEdits"),
+                form.ContainsKey("verifyPairing"), int.TryParse(form["idle"], out var minutes) ? minutes : 0,
+                form.ContainsKey("allowProd"), Minimum("LocalTest"), Minimum("Dev"), Minimum("Sandbox"),
+                Minimum("Staging"), Minimum("Prod"), Minimum("ProdAdmin"));
+            if (!prefs.Valid()) return Results.BadRequest("Zkontrolujte pravidla zabezpečení.");
+            await admin.CallAsync<SecurityPreferences>("admin.security.save", prefs, request.HttpContext.RequestAborted);
+            break;
         case "vault-edit":
             string Field(string name) => form[name].ToString().Trim();
             string? Optional(string name) => Field(name) is { Length: > 0 } value ? value : null;
@@ -295,7 +321,13 @@ app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
     return Done(request);
 });
 
-app.Run();
+if (testHttp) app.Run();
+else
+{
+    await app.StartAsync();
+    try { await DesktopHost.RunAsync(desktop, args); }
+    finally { await app.StopAsync(); }
+}
 
 bool IsValidApprovalPost(HttpRequest request, string? suppliedToken, string expectedToken)
 {

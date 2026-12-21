@@ -12,7 +12,7 @@ The broker targets Windows, Linux and macOS from the same Core/MCP contracts.
 | Headless fallback | `CB_VAULT_PASSPHRASE` | `CB_VAULT_PASSPHRASE` | `CB_VAULT_PASSPHRASE` |
 | Process execution | .NET Process (prototype) | .NET Process (prototype) | .NET Process (prototype) |
 | Managed process containment | Windows Job Object via pre-assigned launch shim | process group; cgroup/systemd scope TODO | process group; sandbox/identity TODO |
-| Approval Web UI | ASP.NET loopback | ASP.NET loopback | ASP.NET loopback |
+| Desktop UI | WebView2 | WebKitGTK 4.1 and Python GI | WKWebView with Swift (untested) |
 | MCP | stdio | stdio | stdio |
 
 `CB_VAULT_PASSPHRASE` is intended for headless/CI-style deployment where it is injected from an external protected runtime secret. It must not be committed to config or source control.

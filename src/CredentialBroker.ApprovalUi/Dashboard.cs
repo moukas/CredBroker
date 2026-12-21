@@ -23,8 +23,10 @@ internal static partial class Dashboard
     static string KindOptions() => string.Join("", CredentialCatalog.Kinds.Select(k =>
         $"<option value='{H(k.Kind)}' data-fields='{H(JsonSerializer.Serialize(k.Fields, new JsonSerializerOptions(JsonSerializerDefaults.Web)))}'>{H(k.Label)}</option>"));
 
+    internal static bool Desktop { get; set; }
     static string CredentialFields()
     {
+        if (Desktop) return "<p class='hint'>Hodnotu zadáte po potvrzení v samostatném okně systému.</p>";
         var result = new StringBuilder();
         foreach (var (kind, index) in CredentialCatalog.Kinds.Select((kind, index) => (kind, index)))
         {
@@ -59,7 +61,7 @@ internal static partial class Dashboard
         """;
 
     public static string Render(AdminSnapshot snapshot, ClientView[] clients, AuditSummary[] audit,
-        string csrf, RegistryDocument? settings, VaultItem[] vault, bool advanced)
+        string csrf, RegistryDocument? settings, VaultItem[] vault, bool advanced, SecurityStatus? security = null)
     {
         var access = snapshot.Access;
         var count = snapshot.Pending.Count;
@@ -88,7 +90,7 @@ internal static partial class Dashboard
                 </nav><footer>{Icon("shield")}<div>Lokální režim<small>Osobní použití · v0.3</small></div></footer></aside>
                 <main><header><div><h1 id="heading">Žádosti o přístup</h1><p id="subtitle">Zkontrolujte cíl, oprávnění a dobu platnosti.</p></div>
                 <div class="sync"><a class="button primary" href="#create" id="addAccess">＋ Přidat přístup</a><span id="connection"><i></i> Připojeno</span>
-                <button id="refresh" title="Aktualizovat" aria-label="Aktualizovat">{Icon("refresh")}</button></div></header>
+                {(Desktop ? "<button id='lockDesktop'>Zamknout</button>" : "")}<button id="refresh" title="Aktualizovat" aria-label="Aktualizovat">{Icon("refresh")}</button></div></header>
                 <div id="feedback" role="status" hidden></div>
                 """);
         }
@@ -194,7 +196,7 @@ internal static partial class Dashboard
                 <span>{H(evt.ResourceId ?? "—")}</span><code>{Decision(evt.Decision)}</code></div>
                 """);
         body.Append("</div></section>");
-        if (settings != null) body.Append(Wizard(snapshot.Profiles, clients, csrf, settings.Json.Length > 0) + Editor(settings, csrf) + "</main></body></html>");
+        if (settings != null) body.Append(Wizard(snapshot.Profiles, clients, csrf, settings.Json.Length > 0) + Editor(settings, csrf, security!) + "</main></body></html>");
         return body.ToString();
     }
 
@@ -275,7 +277,7 @@ internal static partial class Dashboard
             """;
     }
 
-    static string Editor(RegistryDocument settings, string csrf)
+    static string Editor(RegistryDocument settings, string csrf, SecurityStatus security)
     {
         var registry = settings.Revision.Length == 0
             ? "<p>Pokročilý editor příkazů a celého registru je vypnutý. Běžné úpravy najdete v <a class='button' href='#vault'>Trezoru</a>. Návrhy z chatu schvalujete v Žádostech. Pro ruční úpravy JSON spusťte broker s <code>CB_EDIT_REGISTRY=1</code>.</p>"
@@ -315,9 +317,9 @@ internal static partial class Dashboard
                 <button class="primary">Ověřit a uložit</button></form>
                 """;
         return $"""
-            <section id="settings" class="view" hidden><article class="panel editor"><h2>{Icon("settings")}Registr profilů</h2>
+            <section id="settings" class="view" hidden>{SecurityPanel(security, csrf)}<article class="panel editor"><h2>{Icon("settings")}Registr profilů</h2>
             {registry}</article><article class="panel editor"><h2>Bezpečnost místní správy</h2>
-            <p>Rozhraní je určeno pro důvěryhodný uživatelský účet. Kdo ovládá tento prohlížeč, může schvalovat přístupy. Pro citlivou produkci použijte oddělené schvalování.</p></article></section>
+            <p>Správa je určena pro důvěryhodný účet. Zapněte ověření při otevření, pokud má zamknutí vyžadovat nové přihlášení. Pro citlivou produkci použijte oddělený účet pro agenta.</p></article></section>
             """;
     }
     static string VaultImport(string csrf) => $"""
@@ -338,7 +340,7 @@ internal static partial class Dashboard
             <label>Odkaz v trezoru<input name="id" required placeholder="např. demo/prod/read/token"></label>
             <label>Projekt vlastníka<input name="owner" required maxlength="80" pattern="[A-Za-z0-9._\-]+" placeholder="např. demo"></label>
             <label>Platnost do (volitelná)<input name="expiry" type="datetime-local"></label>
-            <label>Nová tajná hodnota<input name="value" required type="password" autocomplete="new-password"></label>
+            {(Desktop ? "<small>Novou hodnotu zadáte v samostatném okně.</small>" : "<label>Nová tajná hodnota<input name='value' required type='password' autocomplete='new-password'></label>")}
             <label><input type="checkbox" required name="confirm" value="yes">Potvrzuji uložení a případné nahrazení hodnoty</label>
             <button class="primary">Uložit do trezoru</button></form></details><button type="button" id="cancelImport">Zavřít</button></details>
             """;

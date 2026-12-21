@@ -9,7 +9,9 @@ internal static partial class Dashboard
         var source = p.Source == "generate" ? $"Vygenerovat heslo · {p.Length} znaků · {(p.Policy == "strong" ? "včetně symbolů" : "písmena a číslice")}"
             : p.Selection is { } sel ? $"{H(sel.File)} · řádek {sel.Line}, sloupec {sel.Column} · {sel.Count} znaků"
             : $"Importovat z .env · {H(p.EnvKey)}";
-        var file = p.Selection is { } location ? $"""
+        var file = Desktop && (p.Selection != null || p.Source == "dotenv" && !p.ConfiguredFile)
+            ? "<small>Soubor vyberete v samostatném okně. Zkontrolujte název a umístění hodnoty.</small>"
+            : p.Selection is { } location ? $"""
             <label>Vyberte soubor {H(location.File)} z projektu
               <input type="file" required data-project-file="{H(location.File)}" data-line="{location.Line}" data-column="{location.Column}" data-count="{location.Count}">
               <small>Zkontrolujte pozici v editoru. UTF-8, max. 8 MiB. Prohlížeč předá brokeru jen vyznačenou část řádku. Soubor zůstane beze změny.</small>

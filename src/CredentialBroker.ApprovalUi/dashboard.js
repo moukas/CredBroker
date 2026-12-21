@@ -173,7 +173,7 @@
   $("#refresh").onclick = () => update(true);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
   function initCredentialForm(form) {
-    if (!form) return;
+    if (!form || window.cbDesktop) return;
     const kind = form.elements.kind;
     function selectKind() {
       for (const group of all(".credential-fields", form)) {
@@ -274,15 +274,17 @@
           response.status === 400 || response.status === 409 ? await response.text() : "Operaci se nepodařilo ověřit. Zkontrolujte historii.", true);
         return;
       }
+      if (path === "/manage/verify") { notify("Identita ověřena. Žádné oprávnění nebylo vydáno."); return; }
+      if (path === "/manage/security") { window.cbDesktop ? window.cbDesktop("/reload") : location.reload(); return; }
       if (path === "/manage/create") {
         form.reset();
         history.replaceState(null, "", "#vault");
         sessionStorage.setItem("createdAccess", "yes");
-        location.reload();
+        window.cbDesktop ? window.cbDesktop("/reload") : location.reload();
         return;
       }
-      if (path === "/manage/vault-edit") { sessionStorage.setItem("editedAccess","yes"); location.reload(); return; }
-      if (path === "/manage/settings") { location.reload(); return; }
+      if (path === "/manage/vault-edit") { sessionStorage.setItem("editedAccess","yes"); window.cbDesktop ? window.cbDesktop("/reload") : location.reload(); return; }
+      if (path === "/manage/settings") { window.cbDesktop ? window.cbDesktop("/reload") : location.reload(); return; }
       const vaultMessages = {verify:"Služba ověřila token pro čtení účtu. Další oprávnění nebyla testována.", check:"Údaj lze dešifrovat a má očekávaný formát. Přihlášení u služby nebylo ověřeno.",
         delete:"Údaj odstraněn z trezoru. U poskytovatele ho odvolejte zvlášť.", enable:"Údaj aktivován.", disable:"Údaj deaktivován."};
       const message = path.startsWith("/proposal/") ? "Údaj uložen. Program se nespustil. Použití vyžaduje samostatnou žádost." :
@@ -295,7 +297,7 @@
       await update(true);
     } catch { notify("Výsledek není potvrzený. Než akci zopakujete, zkontrolujte historii.",true); }
     finally {
-      if (path.endsWith("secret")) form.elements.value.value = "";
+      if (path.endsWith("secret") && form.elements.value) form.elements.value.value = "";
       if (path.endsWith("credential") || path.endsWith("create")) {
         for (const input of all(".credential-fields input,.credential-fields textarea", form)) input.value = "";
       }
@@ -637,5 +639,6 @@
   showPage();
   filter();
   ages();
+  if (window.cbDesktop) document.documentElement.dataset.initialized = "yes";
   setInterval(update, 4000);
 })();

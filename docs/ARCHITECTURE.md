@@ -32,7 +32,7 @@ Resource policy is platform-neutral. A process resource may contain OS-specific 
 
 ### Public vs admin plane
 
-Two separate local endpoints are used. On Windows they are distinct Named Pipes; on Linux/macOS they are distinct Unix domain sockets. The admin endpoint requires a separate `CB_ADMIN_TOKEN`; the MCP process receives only its paired client token. The loopback approval UI validates same-origin form posts and a per-process CSRF token.
+Two separate local endpoints are used. On Windows they are distinct Named Pipes; on Linux/macOS they are distinct Unix domain sockets. The admin endpoint requires a separate `CB_ADMIN_TOKEN`; the MCP process receives only its paired client token. RPC runs over TLS with application-specific certificate pins. Desktop UI dispatches the same form handlers in memory. Native dialogs collect credential values outside the HTML renderer. See [desktop security](LOCAL-UI-SECURITY.md).
 
 The broker derives an OS peer identity server-side and binds it to the declared client ID: Windows uses the Named Pipe client's stable SID (and records client PID when available), Linux uses `SO_PEERCRED`, and macOS uses `getpeereid`. Stateful public RPC calls also require a paired client token stored as a hash and bound to that peer identity. Pairing reduces accidental or unregistered client claims; processes running as the same OS account remain inside the local trust boundary.
 

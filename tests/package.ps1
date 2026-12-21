@@ -41,15 +41,11 @@ try {
     if ((Get-FileHash -LiteralPath $registry).Hash -ne $digest) { throw 'Rollback overwrote the custom registry.' }
     & (Join-Path $PSScriptRoot 'e2e.ps1') -Package $installed -Browser:$Browser
     if ($IsWindows) {
-        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-        $listener.Start()
-        $port = $listener.LocalEndpoint.Port
-        $listener.Stop()
         $info = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
         $info.UseShellExecute = $false
         $info.CreateNoWindow = $true
         $info.Environment['CB_HOME'] = Join-Path $temp 'data'
-        $info.Environment['CB_UI_PORT'] = [string]$port
+        $info.Environment['CB_PIPE_INSTANCE'] = [guid]::NewGuid().ToString('N')
         $info.Environment['CB_KEY_PROTECTOR'] = 'dpapi'
         foreach ($name in 'CB_RESOURCE_CONFIG','CB_ADMIN_TOKEN','CB_VAULT_PASSPHRASE') { $null = $info.Environment.Remove($name) }
         foreach ($arg in '-NoProfile','-File',(Join-Path $root 'tray.ps1'),'-Root',$root,'-Check') { $info.ArgumentList.Add($arg) }

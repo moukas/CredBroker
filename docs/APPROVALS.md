@@ -16,7 +16,15 @@ Pravidlo vybírejte pro každý profil zvlášť. Stejný server může mít sam
 - `Identity` znamená ruční potvrzení se systémovým ověřením uživatele. PIN se zadává pouze do systémového dialogu. Kontrolujte profil, operace a dobu přístupu. Zrušení, nedostupnost ověření nebo překročení 90 sekund přístup neudělí. Žádost můžete znovu posoudit, pokud stále platí.
 - Správa běží na lokálním HTTP rozhraní. Režim Manual spoléhá na důvěryhodné lokální prostředí. Systémové ověření chrání konkrétní schválení. Nechrání soubory ani procesy před kompromitovaným uživatelským účtem.
 
-## Nastavení ve Windows
+## Nastavení → Zabezpečení
+
+Stiskněte **Otestovat ověření**. Tato zkouška nic nepovolí. Způsob ověření vybírá operační systém. Pro Windows Hello lze podle konfigurace použít PIN, otisk prstu nebo rozpoznání obličeje. Broker nepřijímá PIN ani biometrická data.
+
+Samostatně můžete vyžadovat ověření při otevření okna, změnách údajů a párování aplikací nebo konverzací. Při prvním spuštění jsou tyto tři volby vypnuté. Ověření při uložení pravidel je povinné. Při nečinnosti se správa po 15 minutách skryje nebo ukončí. Pro vynucení přihlášení po návratu zapněte ověření při otevření. Na Windows okno skryje také uzamčení systému.
+
+Pravidla pro prostředí představují spodní hranici. **Podle profilu** ponechá stávající volbu včetně automatického schválení tam, kde je povolené. Zpřísnění nebo uvolnění hranice ukončí dosavadní požadavky, oprávnění a úlohy v daném prostředí. Pro Prod je možné vypnout souhlasy na konverzaci. ProdAdmin vždy vyžaduje nové ověření. Změny jsou v `security.json` v datovém adresáři brokeru. Soubor chraňte spolu s konfigurací.
+
+## Pokročilé nastavení ve Windows
 
 Ukončete starý broker z nabídky u hodin. Pro editaci registru spusťte v kořeni projektu v CMD následující příkazy.
 

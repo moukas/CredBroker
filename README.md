@@ -1,12 +1,12 @@
 # Credential Broker for LLM Agents — v0.3.0-rc.2
 
-**Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK installed. It builds the solution, starts the broker and opens the dashboard at [127.0.0.1:17643](http://127.0.0.1:17643/). Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
+**Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK installed. It builds the solution, starts the broker and opens a desktop dashboard in WebView2. No local HTTP listener or system root certificate is required. Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
 
-To connect a credential to a paired client, open [＋ Přidat přístup](http://127.0.0.1:17643/#create) and follow the [access form guide](docs/CREDENTIALS.md).
+To connect a credential to a paired client, open **＋ Přidat přístup** and follow the [access form guide](docs/CREDENTIALS.md).
 
 Running `start.cmd` again restarts the source broker and dashboard before building. This ends active grants and broker-managed processes. Only Release executables from the same checkout and Windows session are targeted. Installed copies and separate MCP deployments are left alone. The diagnostic `start.cmd --check` refuses to interrupt a running source instance.
 
-Manage stored credentials, expiry and rotation in the [vault](http://127.0.0.1:17643/#vault). See the [vault guide](docs/CREDENTIALS.md).
+Manage stored credentials, expiry and rotation in the **Trezor** section. See the [vault guide](docs/CREDENTIALS.md).
 
 A paired agent can [propose a vault change](docs/CREDENTIALS.md#návrhy-z-chatu) when it encounters a hardcoded token in a project, finds a dotenv key, or needs a new password. Approve the write in **Žádosti**. Leave `CB_EDIT_REGISTRY` unset for this workflow. Using the credential is a separate operation.
 
@@ -29,7 +29,7 @@ LLM / MCP host
     v
 CredentialBroker.Mcp
     |
-    | local RPC
+    | TLS over local RPC
     v
 CredentialBroker.BrokerHost
     |
@@ -58,7 +58,7 @@ The MCP surface intentionally has no `get_secret`, approval, policy-mutation or 
 | Headless fallback | passphrase | passphrase | passphrase |
 | Process execution | prototype | prototype | prototype |
 | Managed process containment | Windows Job Object | Unix process group; cgroups still open | Unix process group; sandbox still open |
-| Approval web UI | yes | yes | yes |
+| Desktop approvals | WebView2 | GTK 3 + WebKitGTK 4.1 + Python GI | WKWebView + Swift (untested) |
 
 See `docs/MULTIPLATFORM.md` for details and caveats.
 
@@ -75,7 +75,7 @@ Main components:
 - `CredentialBroker.BrokerHost` — composition root and public/admin RPC servers.
 - `CredentialBroker.Mcp` — stdio MCP server.
 - `CredentialBroker.Cli` — local administration CLI.
-- `CredentialBroker.ApprovalUi` — loopback approval UI.
+- `CredentialBroker.ApprovalUi` — desktop dashboard with native credential prompts.
 - `CredentialBroker.SmokeTests` — dependency-free behavior tests.
 
 ## Requirements
@@ -180,7 +180,7 @@ Terminal 2 — approval UI:
 dotnet run --project src/CredentialBroker.ApprovalUi
 ```
 
-Open `http://127.0.0.1:17643`.
+The UI opens its own window. Use **Nastavení → Zabezpečení** to test OS verification, enable it for opening the UI, editing credentials or pairing, and set a minimum approval level for each environment. Update all clients, including the MCP host, together. Older plaintext RPC clients cannot connect. Read the [security and deployment notes](docs/LOCAL-UI-SECURITY.md).
 
 Pair the MCP identity once from the same OS account that will run MCP:
 

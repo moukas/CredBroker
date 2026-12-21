@@ -27,8 +27,12 @@ function New-E2EStartInfo([string]$Project) {
     $info.ArgumentList.Add((Join-Path $root "src/$Project/bin/$Configuration/net10.0/$Project.dll"))
     return $info
 }
-function Start-E2EProcess([string]$Project, [string]$ClientToken = '') {
+function Start-E2EProcess([string]$Project, [string]$ClientToken = '', [string]$Mode = '--test-http') {
     $start = New-E2EStartInfo $Project
+    if ($Project -eq 'CredentialBroker.ApprovalUi') {
+        $start.ArgumentList.Add($Mode)
+        $start.Environment['CB_TEST_HTTP'] = '1'
+    }
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
@@ -42,6 +46,9 @@ function Start-E2EProcess([string]$Project, [string]$ClientToken = '') {
         $start.Environment.Remove('CB_ADMIN_TOKEN') | Out-Null
     }
     if ($Project -eq 'CredentialBroker.BrokerHost') {
+        $start.Environment.Remove('CB_ADMIN_TOKEN') | Out-Null
+        $start.Environment['CB_ADMIN_STDIN'] = '1'
+        $start.Environment.Remove('CB_HA_WEBHOOK_URL') | Out-Null
         if ($IsWindows) { $start.Environment['CB_QUEUE_SIGNAL'] = $env:CB_PIPE_INSTANCE }
         $start.Environment['CB_KEY_PROTECTOR'] = $Protector
         $start.Environment.Remove('CB_VAULT_PASSPHRASE') | Out-Null
@@ -56,8 +63,9 @@ function Start-E2EProcess([string]$Project, [string]$ClientToken = '') {
     $start.Environment['CB_CLIENT_TOKEN'] = $ClientToken
     $start.Environment['CB_UI_PORT'] = [string]$uiPort
     $process = [Diagnostics.Process]::Start($start)
+    if ($Project -eq 'CredentialBroker.BrokerHost') { $process.StandardInput.WriteLine($adminToken) }
     # Drain stderr so a long-running host cannot block on a full pipe.
-    $null = $process.StandardError.ReadToEndAsync()
+    if ($Mode -eq '--test-http') { $null = $process.StandardError.ReadToEndAsync() }
     $children.Add($process)
     return $process
 }
@@ -170,6 +178,16 @@ PORT=1234" -Encoding utf8
     $b = Invoke-E2ECli @('client','bind','e2e-agent','conversation-b')
     $mcpA = Start-E2EProcess 'CredentialBroker.Mcp' $a.clientToken
     $mcpB = Start-E2EProcess 'CredentialBroker.Mcp' $b.clientToken
+    $probes = @('--pipeline-check')
+    if (($Browser -and $IsWindows) -or $env:CB_DESKTOP_CHECK -eq '1') { $probes += '--desktop-check' }
+    foreach ($probe in $probes) {
+        $testUi = Start-E2EProcess 'CredentialBroker.ApprovalUi' '' $probe
+        $probeOutput = $testUi.StandardOutput.ReadToEndAsync()
+        $probeError = $testUi.StandardError.ReadToEndAsync()
+        if (!$testUi.WaitForExit(35000)) { $testUi.Kill($true); throw "Timeout $probe" }
+        Assert-E2E ($testUi.ExitCode -eq 0 -and $probeOutput.Result.Contains('PASS')) "Desktop failed $probe $($probeError.Result)"
+        Write-Host $probeOutput.Result
+    }
     $ui = Start-E2EProcess 'CredentialBroker.ApprovalUi'
     $ready = $false
     for ($i = 0; $i -lt 50; $i++) {
@@ -349,8 +367,8 @@ PORT=1234" -Encoding utf8
     catch { $staleRejected = $_.Exception.Response.StatusCode -eq 400 }
     Assert-E2E $staleRejected 'Stale registry edit was accepted.'
     # Restart drops bound conversation tokens and all reusable consent.
-    $broker.Kill($true)
-    $broker.WaitForExit()
+    $broker.StandardInput.Close()
+    if (!$broker.WaitForExit(10000) -or $broker.ExitCode -ne 0) { throw 'Broker failed graceful shutdown.' }
     $broker = Start-E2EProcess 'CredentialBroker.BrokerHost'
     $ready = $false
     for ($i = 0; $i -lt 50; $i++) {
@@ -382,6 +400,7 @@ PORT=1234" -Encoding utf8
     Write-Host "PASS broker, CLI pairing, MCP discovery, UI approval, isolation, restart, $Protector vault and legacy session"
 } finally {
     if ($IsWindows) { $env:CB_PIPE_INSTANCE = $previousPipe; if ($queueSignal) { $queueSignal.Dispose() } }
+    if ($broker -and !$broker.HasExited) { $broker.StandardInput.Close(); $null = $broker.WaitForExit(5000) }
     foreach ($child in $children) {
         try { if (!$child.HasExited) { $child.Kill($true); $child.WaitForExit() } } catch {}
         $child.Dispose()

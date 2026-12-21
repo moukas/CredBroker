@@ -23,11 +23,6 @@ function Get-TrayExecutable([string]$Component) {
     if ($FromSource) { return Join-Path $Root "src/CredentialBroker.$Component/bin/Release/net10.0/CredentialBroker.$Component.exe" }
     return Join-Path $dir "$Component/CredentialBroker.$Component.exe"
 }
-$port = 17643
-if ($env:CB_UI_PORT) {
-    if (-not [int]::TryParse($env:CB_UI_PORT, [ref]$port) -or $port -lt 1 -or $port -gt 65535) { throw 'Invalid CB_UI_PORT.' }
-}
-$url = "http://127.0.0.1:$port/"
 $token = $env:CB_ADMIN_TOKEN
 if ([string]::IsNullOrWhiteSpace($token)) {
     $bytes = New-Object byte[] 32
@@ -40,12 +35,21 @@ function Start-TrayChild([string]$Executable) {
     $start.WorkingDirectory = $dir
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
-    $start.EnvironmentVariables['CB_ADMIN_TOKEN'] = $token
+    $start.EnvironmentVariables.Remove('CB_ADMIN_TOKEN')
+    $start.EnvironmentVariables['CB_ADMIN_STDIN'] = '1'
+    $start.RedirectStandardInput = $true
     $start.EnvironmentVariables['CB_QUEUE_SIGNAL'] = $signalId
     if ([string]::IsNullOrWhiteSpace($env:CB_RESOURCE_CONFIG)) {
         $start.EnvironmentVariables['CB_RESOURCE_CONFIG'] = $registry
     }
-    return [Diagnostics.Process]::Start($start)
+    if ($Executable -eq (Get-TrayExecutable 'ApprovalUi')) {
+        $start.Arguments = '--tray'
+        $start.RedirectStandardOutput = $true
+        $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+    }
+    $child = [Diagnostics.Process]::Start($start)
+    $child.StandardInput.WriteLine($token)
+    return $child
 }
 function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
     if ($ClientId -cnotmatch '^[A-Za-z0-9._-]{1,80}$' -or ($Conversation -and $Conversation -cnotmatch '^[A-Za-z0-9._-]{1,80}$')) {
@@ -56,15 +60,20 @@ function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.EnvironmentVariables['CB_ADMIN_TOKEN'] = $token
+    $start.EnvironmentVariables.Remove('CB_ADMIN_TOKEN')
+    $start.EnvironmentVariables['CB_ADMIN_STDIN'] = '1'
+    $start.RedirectStandardInput = $true
     # Both IDs are restricted above to single, unquoted ASCII arguments.
     $start.Arguments = if ($Conversation) { "client bind $ClientId $Conversation" } else { "client pair $ClientId" }
     $cli = [Diagnostics.Process]::Start($start)
+    $cli.StandardInput.WriteLine($token)
+    $cli.StandardInput.Close()
     try {
         $json = $cli.StandardOutput.ReadToEndAsync()
         $errorText = $cli.StandardError.ReadToEndAsync()
-        if (!$cli.WaitForExit(10000)) { $cli.Kill(); throw 'Broker neodpověděl včas.' }
+        if (!$cli.WaitForExit(105000)) { $cli.Kill(); throw 'Broker neodpověděl včas.' }
         if ($cli.ExitCode -ne 0) {
+            if ($errorText.Result -match 'identity_(busy|denied|unavailable)') { throw 'Ověření identity nebylo dokončeno. Zkontrolujte Windows Hello.' }
             if ($errorText.Result -match 'client_already_paired') { throw 'Tento klient je již spárován. Pro nový token nejprve zrušte jeho párování v sekci Klienti.' }
             if ($errorText.Result -match 'client_not_paired') { throw 'Nejdříve spárujte klienta bez ID konverzace.' }
             throw 'Vydání tokenu se nezdařilo. Zkontrolujte připojení k brokeru.'
@@ -204,9 +213,22 @@ function Get-TrayNotificationText($Request) {
 }
 
 function Get-TrayRequestUrl([string]$RequestId) {
-    if ($RequestId -eq '#vault') { return $url + '#vault' }
-    if ([string]::IsNullOrWhiteSpace($RequestId)) { return $url }
-    return $url + '#requests/' + [Uri]::EscapeDataString($RequestId)
+    if ($RequestId -eq '#vault') { return '#vault' }
+    if ($RequestId -notmatch '^[A-Za-z0-9_-]+$') { return '' }
+    return '#requests/' + $RequestId
+}
+
+function Show-BrokerWindow([string]$RequestId) {
+    if ($ui -and !$ui.HasExited) {
+        $ui.StandardInput.WriteLine(('open ' + (Get-TrayRequestUrl $RequestId)).Trim())
+    }
+}
+
+function Read-BrokerStatus([string]$Kind) {
+    $ui.StandardInput.WriteLine($Kind)
+    $line = $ui.StandardOutput.ReadLineAsync()
+    if (!$line.Wait(4500) -or !$line.Result -or $line.Result -eq 'null') { throw 'Desktop connection unavailable.' }
+    return ($line.Result | ConvertFrom-Json)
 }
 
 function Test-TrayPresentation {
@@ -226,7 +248,7 @@ function Test-TrayPresentation {
         $sample = [pscustomobject]@{ principalId = 'local|client:tester|scope:x'; environment = 'Prod'; profileId = 'ProdAdmin'; requestedTtlSeconds = 120; reason = 'must-not-appear' }
         $message = Get-TrayNotificationText $sample
         if ($message -notmatch 'tester' -or $message -notmatch 'ProdAdmin' -or $message -notmatch '120' -or
-            $message -match 'must-not-appear' -or (Get-TrayRequestUrl 'req_test') -ne ($url + '#requests/req_test')) {
+            $message -match 'must-not-appear' -or (Get-TrayRequestUrl 'req_test') -ne '#requests/req_test') {
             throw 'Tray notification or request link check failed.'
         }
     } finally {
@@ -244,11 +266,11 @@ $trayIcon = New-BrokerTrayIcon 0
 $tray.Icon = $trayIcon
 $tray.Text = 'Credential Broker'
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$null = $menu.Items.Add('Otevřít správu', $null, { Start-Process $url })
+$null = $menu.Items.Add('Otevřít správu', $null, { Show-BrokerWindow })
 $null = $menu.Items.Add('Spárovat klienta nebo konverzaci', $null, { Show-PairingDialog })
 $null = $menu.Items.Add('Ukončit', $null, { [System.Windows.Forms.Application]::Exit() })
 $tray.ContextMenuStrip = $menu
-$tray.Add_DoubleClick({ Start-Process $url })
+$tray.Add_DoubleClick({ Show-BrokerWindow })
 try {
     $signalId = [guid]::NewGuid().ToString('N')
     $queueSignal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "CredBroker-$signalId")
@@ -259,13 +281,13 @@ try {
             $stopEvents += [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "CredBroker-TrayStop-$($child.Id)")
         }
     }
-    if ($Check -or $FromSource) {
+    if ($ui) {
         $ready = $false
         for ($i=0; $i -lt 50; $i++) {
             if ($broker.HasExited -or $ui.HasExited) { throw 'Broker or UI stopped during startup.' }
             try {
-                $page = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 3
-                if ($page.Content.Contains('id="queue"')) { $ready = $true; break }
+                $page = Read-BrokerStatus 'status'
+                if ($page.status -eq 'ok') { $ready = $true; break }
             } catch { Start-Sleep -Milliseconds 200 }
         }
         if (!$ready) { throw 'Tray health check failed.' }
@@ -275,9 +297,9 @@ try {
             Write-Host 'PASS tray icon, queue badge, notification metadata and request link'
             return
         }
-        Write-Host "Credential Broker: $url"
+        Write-Host 'Credential Broker: desktop (WebView2)'
         Write-Host 'Pro ukončení použijte ikonu Credential Broker v oznamovací oblasti.'
-        Start-Process $url
+        Show-BrokerWindow
     }
     $tray.Visible = $true
     $timer = New-Object System.Windows.Forms.Timer
@@ -307,7 +329,7 @@ try {
         if ($queueSignal.WaitOne(0) -or $now -ge $script:nextPoll) {
             $script:nextPoll = $now.AddSeconds(5)
             try {
-                $pending = Invoke-RestMethod ($url + 'api/pending') -TimeoutSec 2
+                $pending = Read-BrokerStatus 'pending'
                 $currentIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
                 foreach ($request in $pending) {
                     if (!$request.requestId -or !$currentIds.Add([string]$request.requestId)) { continue }
@@ -339,7 +361,7 @@ try {
         if ($now -ge $script:nextExpiry -and $now -ge $script:nextBalloon) {
             $script:nextExpiry = $now.AddSeconds(15)
             try {
-                $notices = Invoke-RestMethod ($url + 'api/expiry') -TimeoutSec 2
+                $notices = Read-BrokerStatus 'expiry'
                 $current = @{}
                 $fresh = @()
                 foreach ($entry in $notices) {
@@ -374,7 +396,7 @@ try {
             }
         }
     })
-    $tray.Add_BalloonTipClicked({ Start-Process (Get-TrayRequestUrl $script:lastBalloonRequestId) })
+    $tray.Add_BalloonTipClicked({ Show-BrokerWindow $script:lastBalloonRequestId })
     $timer.Start()
     if ($StartupMutex) { $StartupMutex.ReleaseMutex() }
     [System.Windows.Forms.Application]::Run()
@@ -387,6 +409,12 @@ try {
     $tray.Dispose()
     if ($trayIcon) { $trayIcon.Dispose() }
     $menu.Dispose()
+    if ($ui -and !$ui.HasExited) {
+        try { $ui.StandardInput.WriteLine('quit'); $null = $ui.WaitForExit(2500) } catch { }
+    }
+    if ($broker -and !$broker.HasExited) {
+        try { $broker.StandardInput.Close(); $null = $broker.WaitForExit(3500) } catch { }
+    }
     foreach ($process in @($ui, $broker)) {
         if ($process) {
             try {

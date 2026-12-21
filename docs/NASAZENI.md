@@ -1,6 +1,6 @@
 # Credential Broker 0.3.0-rc.2
 
-Verze pro pilotní nasazení pod jedním důvěryhodným účtem. Pro první ověření použijte testovací token. Lokální web neověřuje fyzickou přítomnost člověka. Nepovolujte citlivou produkci v prohlížeči, který může ovládat agent.
+Verze pro pilotní nasazení pod jedním důvěryhodným účtem. Pro první ověření použijte testovací token. Všechny komponenty aktualizujte společně včetně MCP a CLI. Přenos RPC nyní vyžaduje TLS. Pro citlivou produkci oddělte účet agenta od účtu správce.
 
 ## Windows x64
 
@@ -12,7 +12,7 @@ $root = Join-Path $env:LOCALAPPDATA 'CredBroker-App'
 & "$root/tray.ps1" -Root $root
 ```
 
-1. V oznamovací oblasti otevřete nabídku **Credential Broker → Otevřít správu**. Adresa je [127.0.0.1:17643](http://127.0.0.1:17643/). Při kolizi portu nastavte před spuštěním proměnnou `CB_UI_PORT`.
+1. V oznamovací oblasti otevřete nabídku **Credential Broker → Otevřít správu**. Správa se otevře v samostatném okně WebView2. V **Nastavení → Zabezpečení** nejprve otestujte ověření identity.
 2. V nabídce ikony vyberte **Spárovat klienta nebo konverzaci**. Zadejte například `codex-local`. Pro první párování nechte ID konverzace prázdné.
 3. Ve správci tajných údajů hostitele MCP nastavte `CB_CLIENT_ID` a jednou zobrazený `CB_CLIENT_TOKEN`. Nikdy je nevkládejte do chatu. Ztracený token nahradíte zrušením párování v sekci **Klienti** a novým párováním.
 4. MCP host má spouštět program uvedený níže přes stdio. Po aktualizaci ověřte cestu nové verze.
@@ -28,7 +28,7 @@ Tray vytváří dočasný administrátorský token pro své procesy. Pro samosta
 
 ## Linux x64
 
-Rozbalte archiv na linuxový souborový systém. Pro instalátor použijte nativní PowerShell 7. Příklad v PowerShellu:
+Pro grafickou správu potřebujete desktop a balíčky Python GI, GTK 3 a WebKitGTK 4.1. Na Ubuntu 24.04 jde o `python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`. Rozbalte archiv na linuxový souborový systém. Pro instalátor použijte nativní PowerShell 7. Příklad v PowerShellu:
 
 ```powershell
 $root = Join-Path $HOME '.local/opt/credbroker'

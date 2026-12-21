@@ -166,3 +166,5 @@ summary{color:var(--blue);font-size:13px;font-weight:600;margin:14px 0}
 @media(max-width:740px){.vaultHead{display:none}.vaultRow>summary{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:8px;padding:14px}.vaultRow>summary:after{display:none}.vaultBody{padding:6px 14px 14px}.vaultFilters select{flex:1;min-width:125px}.vaultFilters input{flex-basis:100%}}
 
 .exposure{color:#8e4203;background:#fff2dc;border-radius:8px;padding:10px 12px;font-weight:600}.proposal{min-width:0}.proposal .stack{margin:12px 0}.proposal input[type=file]{font-size:13px}
+.policyGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.protection form.line{flex-wrap:wrap;gap:12px}.protection h3{margin:12px 0 0}.protection small{line-height:1.55}.protection label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}

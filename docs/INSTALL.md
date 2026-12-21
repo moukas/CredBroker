@@ -27,13 +27,13 @@ The active version is recorded in `current`. Run the CLI or MCP executable from 
 & "$HOME/CredentialBroker-app/tray.ps1" -Root "$HOME/CredentialBroker-app"
 ```
 
-The tray starts the broker and approval UI, offers an Open approvals menu and displays a notification when requests are pending. Exit from the tray to stop its child processes. On macOS and Linux run `/bin/sh <install-root>/broker.sh` and start the approval UI executable from the active version in a separate session when approvals are needed. The UI listens on loopback port 17643.
+The tray starts the broker and approval UI, offers an Open approvals menu and displays a notification when requests are pending. Exit from the tray to stop its child processes. On macOS and Linux run `/bin/sh <install-root>/broker.sh` and start the approval UI executable from the active version in a separate session when approvals are needed. The UI opens its own desktop window. Windows needs WebView2 Runtime. Linux needs Python 3, PyGObject, GTK 3 and WebKitGTK 4.1. The experimental macOS host requires Swift and an interactive desktop.
 
 ## Runtime credentials and startup
 
 The broker and approval UI require the same `CB_ADMIN_TOKEN` of at least 32 characters. On Windows the tray generates a strong, ephemeral token for its children when none is supplied. An explicitly supplied token is retained for compatible CLI administration. Manual startup and Unix startup require a token injected from a protected runtime secret source. Never place tokens in packages, startup files, command arguments or source control. The broker uses the platform key store by default. Windows uses DPAPI, macOS uses Keychain and Linux uses Secret Service. Headless Linux requires an available Secret Service or explicit `CB_KEY_PROTECTOR=passphrase` with `CB_VAULT_PASSPHRASE` supplied from a protected runtime source. Preserve the existing key-protector settings when updating.
 
-Set `CB_UI_PORT` in the runtime environment to change the loopback UI port from 17643. The Windows tray uses the same port for its links and notifications.
+Upgrade the broker, tray, UI, MCP and CLI together. Local RPC now requires TLS, with endpoint pins under the broker data or runtime directory. The tray uses inherited pipes for control and notifications. There is no production UI port.
 
 Add `-Startup` to an initial install to create a per-user startup entry. Windows creates a sign-in shortcut for the tray, macOS creates a LaunchAgent for the broker, and Linux enables a systemd user unit for the broker. These entries take effect at the next sign-in or user-manager startup. Startup requires a suitable protected environment for the launched process. Desktop shortcuts and launchd/systemd do not automatically inherit variables from an interactive shell. Arrange runtime injection through your managed session or secret provider before enabling startup. No secret is written by the installer. On Linux the user systemd manager and a usable user session are required. A LaunchAgent or user unit starts only the broker; launch the UI separately with the matching admin token.
 
