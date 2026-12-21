@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Root, [switch]$Check, [switch]$FromSource)
+﻿param([Parameter(Mandatory)][string]$Root, [switch]$Check, [switch]$FromSource, [Threading.Mutex]$StartupMutex)
 $ErrorActionPreference = 'Stop'
 $desktop = $PSVersionTable.PSEdition -eq 'Desktop'
 if (!$desktop -and !$IsWindows) { throw 'Windows only' }
@@ -236,6 +236,7 @@ function Test-TrayPresentation {
 $broker = $null
 $ui = $null
 $timer = $null
+$stopEvents = @()
 $trayIcon = $null
 $tray = New-Object System.Windows.Forms.NotifyIcon
 $trayIcon = New-BrokerTrayIcon 0
@@ -252,6 +253,11 @@ try {
     $queueSignal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "CredBroker-$signalId")
     $broker = Start-TrayChild (Get-TrayExecutable 'BrokerHost')
     $ui = Start-TrayChild (Get-TrayExecutable 'ApprovalUi')
+    if ($FromSource -and !$Check) {
+        foreach ($child in @($ui, $broker)) {
+            $stopEvents += [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "CredBroker-TrayStop-$($child.Id)")
+        }
+    }
     if ($Check -or $FromSource) {
         $ready = $false
         for ($i=0; $i -lt 50; $i++) {
@@ -282,6 +288,12 @@ try {
     $script:lastBalloonRequestId = $null
     $script:trayCount = 0
     $timer.Add_Tick({
+        foreach ($eventHandle in $stopEvents) {
+            if ($eventHandle.WaitOne(0)) {
+                [System.Windows.Forms.Application]::Exit()
+                return
+            }
+        }
         if ($broker.HasExited -or $ui.HasExited) {
             $script:lastBalloonRequestId = $null
             $tray.ShowBalloonTip(5000, 'Credential Broker', 'Broker nebo správa byla ukončena. Zkontrolujte konfiguraci.', [System.Windows.Forms.ToolTipIcon]::Error)
@@ -337,11 +349,13 @@ try {
     })
     $tray.Add_BalloonTipClicked({ Start-Process (Get-TrayRequestUrl $script:lastBalloonRequestId) })
     $timer.Start()
+    if ($StartupMutex) { $StartupMutex.ReleaseMutex() }
     [System.Windows.Forms.Application]::Run()
 } finally {
     $token = $null
     if ($timer) { $timer.Stop(); $timer.Dispose() }
     if ($queueSignal) { $queueSignal.Dispose() }
+    foreach ($eventHandle in $stopEvents) { $eventHandle.Dispose() }
     $tray.Visible = $false
     $tray.Dispose()
     if ($trayIcon) { $trayIcon.Dispose() }
