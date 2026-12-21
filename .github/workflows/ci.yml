@@ -16,10 +16,18 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - name: Build and test on Windows
+      - name: Build from Windows PowerShell 5.1 and run tests
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         run: ./scripts/build.ps1 -E2E
+      - name: Check Windows CMD entry points
+        if: runner.os == 'Windows'
+        shell: cmd
+        working-directory: scripts
+        run: |
+          set "CB_HOME=%RUNNER_TEMP%\cb-launch-check"
+          call start.cmd --check || exit /b 1
+          call run-demo.cmd --check || exit /b 1
       - name: Build and test on Unix
         if: runner.os != 'Windows'
         run: ./scripts/build.sh --e2e

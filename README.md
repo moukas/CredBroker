@@ -1,5 +1,9 @@
 # Credential Broker for LLM Agents — v0.3.0-rc.2
 
+**Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK installed. It builds the solution, starts the broker and opens the dashboard at [127.0.0.1:17643](http://127.0.0.1:17643/). Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
+
+The source launcher uses the current user's vault and seeds `%LOCALAPPDATA%\CredentialBroker\config\resources.json` once. Set `CB_RESOURCE_CONFIG` to use an existing registry. For a disposable demo use [scripts/run-demo.cmd](scripts/run-demo.cmd).
+
 [Typy údajů a předání do procesu](docs/CREDENTIALS.md) · [Nasazení na Windows a Linuxu](docs/NASAZENI.md) · [Rozhraní a UX review](docs/UX-REVIEW.md) · [Výsledky testů](VALIDATION.md)
 
 Multiplatform foundation for a local credential broker that lets LLM agents use credentials without returning plaintext secrets into the model context.
@@ -76,7 +80,13 @@ No third-party MCP SDK is used in this prototype; the stdio adapter implements o
 
 ## Build
 
-Both scripts restore dependencies and build Release by default. Choose a command below. The test options require PowerShell 7 on PATH and an unused broker endpoint for end-to-end tests.
+With the .NET 10 SDK installed, Windows PowerShell 5.1 and CMD can both build Release. Run either command from the repository root.
+
+```bat
+scripts\build.cmd
+```
+
+In PowerShell use `./scripts/build.ps1`. The optional test switches exercise PowerShell 7 and require `pwsh` on PATH. End-to-end tests also need an unused broker endpoint.
 
 ```powershell
 ./scripts/build.ps1
@@ -94,9 +104,15 @@ On Linux and macOS use the shell entry point.
 
 The end-to-end option includes smoke tests. [CI](.github/workflows/ci.yml) runs these scripts on Windows, Ubuntu and macOS.
 
+### Windows demo
+
+Double-click `scripts\run-demo.cmd` or run it from CMD. It builds the demo, starts a private broker and opens a local dashboard. Approve the sandbox request to check that a child process receives a synthetic API key, or deny it to skip execution. Press Enter after the decision to stop the services and remove temporary data. The demo times out after ten minutes. No PowerShell or real credentials are required.
+
+Use `scripts\run-demo.cmd --check` for a noninteractive check. It verifies the pending request through the UI API and approves only its own disposable request.
+
 ### Build a distributable archive
 
-Run the following command on the target OS with PowerShell 7 and the .NET SDK.
+Run `./scripts/release.ps1` to create the archive from Windows PowerShell 5.1. For installation tests use PowerShell 7 on the target OS.
 
 ```powershell
 ./scripts/release.ps1 -Verify

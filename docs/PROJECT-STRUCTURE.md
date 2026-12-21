@@ -60,11 +60,14 @@ tests/
 
 scripts/
   build.ps1
+  build.cmd
+  start.cmd
   build.sh
   release.ps1
   packaging/
   codex-demo.py
-  run-demo.ps1
+  run-demo.cmd
+  Demo/
   run-demo.sh
 
 .github/workflows/

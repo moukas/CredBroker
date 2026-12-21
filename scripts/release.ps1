@@ -1,13 +1,24 @@
-#requires -Version 7.0
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('win-x64','win-arm64','linux-x64','linux-arm64','osx-x64','osx-arm64')]
-    [string]$Runtime = [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier,
+    [string]$Runtime,
     [string]$Destination = (Join-Path $PSScriptRoot '../artifacts/releases'),
     [switch]$Verify
 )
 $ErrorActionPreference = 'Stop'
-if ($Verify -and $Runtime -ne [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier) {
+$desktop = $PSVersionTable.PSEdition -eq 'Desktop'
+if ($desktop) {
+    $hostRuntime = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+} else {
+    $hostRuntime = [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+}
+if (!$Runtime) { $Runtime = $hostRuntime }
+if ($Verify -and $desktop) {
+    throw 'Package verification requires PowerShell 7. Omit -Verify to create the archive with PowerShell 5.1.'
+}
+if ($Verify -and $Runtime -ne $hostRuntime) {
     throw 'Package verification requires a matching host runtime.'
 }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -19,11 +30,16 @@ $archive = Join-Path $destinationPath "$name.$extension"
 if ((Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath "$archive.sha256")) {
     throw "Output already exists. Choose a new -Destination for $name."
 }
-if ($extension -eq 'tar.gz' -and $IsWindows) {
+if ($extension -eq 'tar.gz' -and ($desktop -or $IsWindows)) {
     throw 'Build Unix archives on Linux or macOS to preserve executable permissions.'
 }
 [IO.Directory]::CreateDirectory($destinationPath) | Out-Null
-$stage = [IO.Directory]::CreateTempSubdirectory('credbroker-release-').FullName
+$stage = if ($desktop) {
+    $path = Join-Path ([IO.Path]::GetTempPath()) ('credbroker-release-' + [guid]::NewGuid().ToString('N'))
+    (New-Item -ItemType Directory -Path $path).FullName
+} else {
+    [IO.Directory]::CreateTempSubdirectory('credbroker-release-').FullName
+}
 Push-Location $root
 try {
     $package = Join-Path $stage 'package'

@@ -1,10 +1,28 @@
-param([Parameter(Mandatory)][string]$Root, [switch]$Check)
+﻿param([Parameter(Mandatory)][string]$Root, [switch]$Check, [switch]$FromSource)
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows) { throw 'Windows only' }
-$Root = [IO.Path]::GetFullPath($Root)
-$version = (Get-Content -LiteralPath (Join-Path $Root 'current') -Raw).Trim()
-if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.-]*$') { throw 'Invalid version' }
-$dir = Join-Path $Root "versions/$version"
+$desktop = $PSVersionTable.PSEdition -eq 'Desktop'
+if (!$desktop -and !$IsWindows) { throw 'Windows only' }
+$Root = (Resolve-Path -LiteralPath $Root).Path
+$dir = $Root
+$registry = Join-Path $Root 'config/resources.json'
+if ($FromSource) {
+    if (!$env:CB_RESOURCE_CONFIG) {
+        $dataDir = if ($env:CB_HOME) { $env:CB_HOME } else { Join-Path $env:LOCALAPPDATA 'CredentialBroker' }
+        $registry = Join-Path $dataDir 'config/resources.json'
+        if (!(Test-Path -LiteralPath $registry)) {
+            [IO.Directory]::CreateDirectory((Split-Path $registry)) | Out-Null
+            [IO.File]::Copy((Join-Path $Root 'config/resources.json'), $registry, $false)
+        }
+    }
+} else {
+    $version = (Get-Content -LiteralPath (Join-Path $Root 'current') -Raw).Trim()
+    if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.-]*$') { throw 'Invalid version' }
+    $dir = Join-Path $Root "versions/$version"
+}
+function Get-TrayExecutable([string]$Component) {
+    if ($FromSource) { return Join-Path $Root "src/CredentialBroker.$Component/bin/Release/net10.0/CredentialBroker.$Component.exe" }
+    return Join-Path $dir "$Component/CredentialBroker.$Component.exe"
+}
 $port = 17643
 if ($env:CB_UI_PORT) {
     if (-not [int]::TryParse($env:CB_UI_PORT, [ref]$port) -or $port -lt 1 -or $port -gt 65535) { throw 'Invalid CB_UI_PORT.' }
@@ -12,16 +30,19 @@ if ($env:CB_UI_PORT) {
 $url = "http://127.0.0.1:$port/"
 $token = $env:CB_ADMIN_TOKEN
 if ([string]::IsNullOrWhiteSpace($token)) {
-    $token = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    $bytes = New-Object byte[] 32
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes); $token = [Convert]::ToBase64String($bytes) }
+    finally { $rng.Dispose(); [Array]::Clear($bytes, 0, $bytes.Length) }
 } elseif ($token.Length -lt 32) { throw 'CB_ADMIN_TOKEN must contain at least 32 characters.' }
 function Start-TrayChild([string]$Executable) {
     $start = [Diagnostics.ProcessStartInfo]::new($Executable)
     $start.WorkingDirectory = $dir
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
-    $start.Environment['CB_ADMIN_TOKEN'] = $token
+    $start.EnvironmentVariables['CB_ADMIN_TOKEN'] = $token
     if ([string]::IsNullOrWhiteSpace($env:CB_RESOURCE_CONFIG)) {
-        $start.Environment['CB_RESOURCE_CONFIG'] = Join-Path $Root 'config/resources.json'
+        $start.EnvironmentVariables['CB_RESOURCE_CONFIG'] = $registry
     }
     return [Diagnostics.Process]::Start($start)
 }
@@ -29,16 +50,14 @@ function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
     if ($ClientId -cnotmatch '^[A-Za-z0-9._-]{1,80}$' -or ($Conversation -and $Conversation -cnotmatch '^[A-Za-z0-9._-]{1,80}$')) {
         throw 'ID musí mít 1 až 80 znaků. Použijte písmena bez diakritiky, číslice, tečku, podtržítko nebo pomlčku.'
     }
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $dir 'Cli/CredentialBroker.Cli.exe'))
+    $start = [Diagnostics.ProcessStartInfo]::new((Get-TrayExecutable 'Cli'))
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.Environment['CB_ADMIN_TOKEN'] = $token
-    $start.ArgumentList.Add('client')
-    $start.ArgumentList.Add($(if ($Conversation) { 'bind' } else { 'pair' }))
-    $start.ArgumentList.Add($ClientId)
-    if ($Conversation) { $start.ArgumentList.Add($Conversation) }
+    $start.EnvironmentVariables['CB_ADMIN_TOKEN'] = $token
+    # Both IDs are restricted above to single, unquoted ASCII arguments.
+    $start.Arguments = if ($Conversation) { "client bind $ClientId $Conversation" } else { "client pair $ClientId" }
     $cli = [Diagnostics.Process]::Start($start)
     try {
         $json = $cli.StandardOutput.ReadToEndAsync()
@@ -107,20 +126,25 @@ $null = $menu.Items.Add('Ukončit', $null, { [System.Windows.Forms.Application]:
 $tray.ContextMenuStrip = $menu
 $tray.Add_DoubleClick({ Start-Process $url })
 try {
-    $broker = Start-TrayChild (Join-Path $dir 'BrokerHost/CredentialBroker.BrokerHost.exe')
-    $ui = Start-TrayChild (Join-Path $dir 'ApprovalUi/CredentialBroker.ApprovalUi.exe')
-    if ($Check) {
+    $broker = Start-TrayChild (Get-TrayExecutable 'BrokerHost')
+    $ui = Start-TrayChild (Get-TrayExecutable 'ApprovalUi')
+    if ($Check -or $FromSource) {
         $ready = $false
         for ($i=0; $i -lt 50; $i++) {
             if ($broker.HasExited -or $ui.HasExited) { throw 'Broker or UI stopped during startup.' }
             try {
-                $page = Invoke-WebRequest $url -TimeoutSec 3
+                $page = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 3
                 if ($page.Content.Contains('id="queue"')) { $ready = $true; break }
             } catch { Start-Sleep -Milliseconds 200 }
         }
         if (!$ready) { throw 'Tray health check failed.' }
-        Write-Host 'PASS tray startup, private admin token and dashboard'
-        return
+        if ($Check) {
+            Write-Host 'PASS tray startup, private admin token and dashboard'
+            return
+        }
+        Write-Host "Credential Broker: $url"
+        Write-Host 'Pro ukončení použijte ikonu Credential Broker v oznamovací oblasti.'
+        Start-Process $url
     }
     $tray.Visible = $true
     $timer = New-Object System.Windows.Forms.Timer
@@ -153,7 +177,10 @@ try {
         if ($process) {
             try {
                 if (-not $process.HasExited) {
-                    $process.Kill($true)
+                    if ($desktop) {
+                        & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
+                        if (!$process.HasExited -and $LASTEXITCODE) { $process.Kill() }
+                    } else { $process.Kill($true) }
                     $process.WaitForExit()
                 }
             } catch { Write-Warning 'Unable to stop a tray child process.' }

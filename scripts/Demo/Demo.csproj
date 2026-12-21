@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CredentialBroker.Transport/CredentialBroker.Transport.csproj" />
+    <ProjectReference Include="../../src/CredentialBroker.BrokerHost/CredentialBroker.BrokerHost.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/CredentialBroker.ApprovalUi/CredentialBroker.ApprovalUi.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
