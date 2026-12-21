@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 using System.Text.Json;
 using CredentialBroker.Contracts;
 
@@ -63,7 +64,7 @@ public sealed partial class BrokerRuntime
             await VerifyIdentityAsync(new IdentityChallenge(NewId("vault"), protectedProfile.DisplayName,
                 "local-admin", ["vault." + action], 0, false, null, protectedProfile.Environment, null), ct);
         else if (Security.VerifyEdits)
-            await VerifyOperatorAsync("Změna v trezoru · " + action, ct);
+            await VerifyOperatorAsync($"{T("Změna v trezoru")} · " + action, ct);
     }
 
     private static SecretMetadata Changed(SecretMetadata metadata, string action, DateTimeOffset now) =>

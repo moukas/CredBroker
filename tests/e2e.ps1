@@ -180,6 +180,8 @@ PORT=1234" -Encoding utf8
     $mcpB = Start-E2EProcess 'CredentialBroker.Mcp' $b.clientToken
     $probes = @('--pipeline-check')
     if (($Browser -and $IsWindows) -or $env:CB_DESKTOP_CHECK -eq '1') { $probes += '--desktop-check' }
+    $languageFile = Join-Path $homeDir 'ui-language.txt'
+    [IO.File]::WriteAllText($languageFile, 'en')
     foreach ($probe in $probes) {
         $testUi = Start-E2EProcess 'CredentialBroker.ApprovalUi' '' $probe
         $probeOutput = $testUi.StandardOutput.ReadToEndAsync()
@@ -188,6 +190,7 @@ PORT=1234" -Encoding utf8
         Assert-E2E ($testUi.ExitCode -eq 0 -and $probeOutput.Result.Contains('PASS')) "Desktop failed $probe $($probeError.Result)"
         Write-Host $probeOutput.Result
     }
+    [IO.File]::WriteAllText($languageFile, 'cs')
     $ui = Start-E2EProcess 'CredentialBroker.ApprovalUi'
     $ready = $false
     for ($i = 0; $i -lt 50; $i++) {
@@ -235,6 +238,9 @@ PORT=1234" -Encoding utf8
     Assert-E2E ([bool]$csrf) 'Dashboard lacked CSRF token.'
     $fakeSecret = [guid]::NewGuid().ToString('N')
     $secretBody = @{ csrf = $csrf; id = 'demo/prod/read/token'; owner = 'demo'; value = $fakeSecret; confirm = 'yes' }
+    Assert-E2EPost '/manage/language' @{csrf='bad'; confirm='yes'; language='en'} 403 @{ Origin = $uiUrl }
+    Assert-E2EPost '/manage/language' @{csrf=$csrf; confirm='yes'; language='de'} 400 @{ Origin = $uiUrl }
+    Assert-E2E ([IO.File]::ReadAllText($languageFile) -eq 'cs') 'Invalid request changed language'
     Assert-E2EPost '/manage/secret' (Copy-E2EBody $secretBody @{ csrf = 'invalid' }) 403 @{ Origin = $uiUrl }
     Assert-E2EPost '/manage/secret' $secretBody 403 @{ Origin = 'http://example.invalid' }
     Assert-E2EPost '/manage/secret' $secretBody 403 @{}

@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 using System.Text.Json;
 using CredentialBroker.Contracts;
 using CredentialBroker.Core;
@@ -92,6 +93,7 @@ public sealed class RpcDispatcher
     public Task<object?> HandleAdminAsync(RpcRequest request, CancellationToken cancellationToken)
     {
         _adminAuth.Authenticate(request.AdminToken);
+        UiLanguage.Refresh();
         if (request.Method is "admin.client.pair" or "admin.conversation.bind" && _runtime.Security.VerifyPairing)
             return PairVerifiedAsync(request, cancellationToken);
         return request.Method switch
@@ -99,8 +101,8 @@ public sealed class RpcDispatcher
             "admin.security" => Box(SecurityFile.Status(_runtime.Security, cancellationToken)),
             "admin.security.save" when _saveSecurity != null => Box(_runtime.SetSecurityAsync(
                 Deserialize<SecurityPreferences>(request.Payload), _saveSecurity, cancellationToken)),
-            "admin.security.test" => VerifyOperatorAsync("Zkouška ověření identity", cancellationToken),
-            "admin.security.unlock" => VerifyOperatorAsync("Odemknout správu", cancellationToken),
+            "admin.security.test" => VerifyOperatorAsync(T("Zkouška ověření identity"), cancellationToken),
+            "admin.security.unlock" => VerifyOperatorAsync(T("Odemknout správu"), cancellationToken),
             "admin.health" => Task.FromResult<object?>(new
             {
                 status = "ok",
@@ -163,11 +165,11 @@ public sealed class RpcDispatcher
         if (request.Method == "admin.client.pair")
         {
             var input = Deserialize<PairClientInput>(request.Payload);
-            await _runtime.VerifyOperatorAsync("Spárovat aplikaci · " + input.ClientId, ct);
+            await _runtime.VerifyOperatorAsync($"{T("Spárovat aplikaci")} · " + input.ClientId, ct);
             return _clients.Pair(request.PrincipalId, input);
         }
         var bind = Deserialize<BindConversationInput>(request.Payload);
-        await _runtime.VerifyOperatorAsync("Připojit konverzaci · " + bind.ClientId + " · " + bind.ConversationId, ct);
+        await _runtime.VerifyOperatorAsync($"{T("Připojit konverzaci")} · " + bind.ClientId + " · " + bind.ConversationId, ct);
         return _clients.Bind(request.PrincipalId, bind);
     }
 

@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 using CredentialBroker.Contracts;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -68,7 +69,7 @@ internal abstract class DesktopHost(DesktopServer server, bool check)
         var injected = await server.RequestAsync(new(4,"/manage/create",values),NoPrompt,default);
         if (count != 1 || canceled.Status != 400 || injected.Status != 403) throw new InvalidOperationException("Native boundary failed.");
         var malformed = await server.RequestAsync(new(5,"/manage/security",new() { ["csrf"] = valid, ["confirm"]="yes" }),NoPrompt,default);
-        if (malformed.Status != 400 || !malformed.Body.Contains("pravidla zabezpečení"))
+        if (malformed.Status != 400 || !malformed.Body.Contains(T("pravidla zabezpečení")))
             throw new InvalidOperationException("Desktop form validation failed.");
         Console.WriteLine("PASS desktop pipeline, native cancellation and rejected renderer secrets");
     }
@@ -148,7 +149,7 @@ internal abstract class DesktopHost(DesktopServer server, bool check)
         if (msg.Path == "/ready") { Ready(); return; }
         if (msg.Path == "/reload") { if (!busy) await Open(msg.Fields.GetValueOrDefault("view") ?? "", true); return; }
         var token = session.Token;
-        if (busy) { Send(JsonSerializer.Serialize(new Reply(msg.Id,409,"Probíhá jiná operace."),Json)); return; }
+        if (busy) { Send(JsonSerializer.Serialize(new Reply(msg.Id,409,T("Probíhá jiná operace.")),Json)); return; }
         var write = msg.Path != "/live";
         if (write) busy = true;
         try

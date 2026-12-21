@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 using CredentialBroker.Contracts;
 
 namespace CredentialBroker.Core;
@@ -18,7 +19,7 @@ public sealed partial class BrokerRuntime
     {
         if (!next.Valid()) throw new BrokerException("invalid_security", "Invalid security preferences.");
         if (next.Revision != Security.Revision) throw new BrokerException("stale_security", "Reload security preferences.");
-        await VerifyOperatorAsync("Změna nastavení zabezpečení", ct);
+        await VerifyOperatorAsync(T("Změna nastavení zabezpečení"), ct);
         await _editing.WaitAsync(ct);
         try
         {

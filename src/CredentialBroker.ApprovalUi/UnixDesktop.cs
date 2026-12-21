@@ -21,6 +21,7 @@ internal sealed class UnixDesktop(DesktopServer server, bool check) : DesktopHos
         info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory,mac ? "desktop.swift" : "desktop.py"));
         info.ArgumentList.Add(mode);
         foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("CB_")).ToArray()) info.Environment.Remove(key);
+        info.Environment["CB_UI_LANGUAGE"] = CredentialBroker.Contracts.UiLanguage.Code;
         return info;
     }
 

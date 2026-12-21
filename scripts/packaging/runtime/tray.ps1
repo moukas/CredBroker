@@ -19,6 +19,60 @@ if ($FromSource) {
     if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.-]*$') { throw 'Invalid version' }
     $dir = Join-Path $Root "versions/$version"
 }
+function Get-TrayLanguage {
+    $homeDir = if ($env:CB_HOME) { $env:CB_HOME } else { Join-Path $env:LOCALAPPDATA 'CredentialBroker' }
+    try {
+        $value = [IO.File]::ReadAllText((Join-Path $homeDir 'ui-language.txt')).Trim()
+        if ($value -ieq 'en') { return 'en' }
+    } catch { }
+    return 'cs'
+}
+$strings = @{
+    cs = @{
+        open = 'Otevřít správu'; pair = 'Spárovat klienta nebo konverzaci'; quit = 'Ukončit'
+        title = 'Credential Broker · Přidat klienta'; client = 'ID klienta pro CB_CLIENT_ID'
+        conversation = 'ID konverzace (při prvním párování nechte prázdné)'
+        issue = 'Vydat token pro klienta'; store = 'CB_CLIENT_TOKEN · uložte do chráněného prostředí MCP'
+        show = 'Zobrazit token do zavření okna'
+        help = 'Pro opakované povolení otevřete dialog znovu a vyplňte ID konverzace. Každý token patří jediné instanci MCP.'
+        issued = 'Token byl vydán. Po zavření okna jej už nelze znovu zobrazit. Nevkládejte jej do konverzace.'
+        invalid = 'ID musí mít 1 až 80 znaků. Použijte písmena bez diakritiky, číslice, tečku, podtržítko nebo pomlčku.'
+        timeout = 'Broker neodpověděl včas.'
+        identity = 'Ověření identity nebylo dokončeno. Zkontrolujte Windows Hello.'
+        paired = 'Tento klient je již spárován. Pro nový token nejprve zrušte jeho párování v sekci Klienti.'
+        unpaired = 'Nejdříve spárujte klienta bez ID konverzace.'
+        failed = 'Vydání tokenu se nezdařilo. Zkontrolujte připojení k brokeru.'
+        clientLabel = 'Klient'; environment = 'Prostředí'; profile = 'Profil'; ttl = 'Platnost'
+        pending = 'Čekající žádosti'; unavailable = 'Správa nedostupná'
+        stopped = 'Broker nebo správa byla ukončena. Zkontrolujte konfiguraci.'
+        expired = 'Platnost údaje skončila'; critical = 'Platnost údaje brzy skončí'; warning = 'Blíží se konec platnosti'
+        more = 'dalších'; waiting = 'Čeká'; requests = 'žádostí'; new = 'Nová žádost'
+        exitHint = 'Pro ukončení použijte ikonu Credential Broker v oznamovací oblasti.'
+    }
+    en = @{
+        open = 'Open management'; pair = 'Pair a client or conversation'; quit = 'Exit'
+        title = 'Credential Broker · Add client'; client = 'Client ID for CB_CLIENT_ID'
+        conversation = 'Conversation ID (leave blank for initial pairing)'
+        issue = 'Issue client token'; store = 'CB_CLIENT_TOKEN · store in the protected MCP environment'
+        show = 'Show token until window closes'
+        help = 'For another authorization, reopen this dialog and enter the conversation ID. Each token belongs to one MCP instance.'
+        issued = 'Token issued. It cannot be shown again after closing this window. Do not paste it into a conversation.'
+        invalid = 'ID must be 1 to 80 characters. Use ASCII letters, digits, a period, underscore or hyphen.'
+        timeout = 'The broker did not respond in time.'
+        identity = 'Identity verification was not completed. Check Windows Hello.'
+        paired = 'This client is already paired. To issue a new token, first unpair it in Clients.'
+        unpaired = 'Pair the client without a conversation ID first.'
+        failed = 'Token issuance failed. Check the broker connection.'
+        clientLabel = 'Client'; environment = 'Environment'; profile = 'Profile'; ttl = 'Validity'
+        pending = 'Pending requests'; unavailable = 'Management unavailable'
+        stopped = 'The broker or management UI stopped. Check the configuration.'
+        expired = 'Credential expired'; critical = 'Credential expires soon'; warning = 'Expiration approaching'
+        more = 'more'; waiting = 'Waiting'; requests = 'requests'; new = 'New request'
+        exitHint = 'To exit, use the Credential Broker icon in the notification area.'
+    }
+}
+$script:language = Get-TrayLanguage
+function Get-TrayString([string]$Key) { return $strings[$script:language][$Key] }
 function Get-TrayExecutable([string]$Component) {
     if ($FromSource) { return Join-Path $Root "src/CredentialBroker.$Component/bin/Release/net10.0/CredentialBroker.$Component.exe" }
     return Join-Path $dir "$Component/CredentialBroker.$Component.exe"
@@ -53,7 +107,7 @@ function Start-TrayChild([string]$Executable) {
 }
 function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
     if ($ClientId -cnotmatch '^[A-Za-z0-9._-]{1,80}$' -or ($Conversation -and $Conversation -cnotmatch '^[A-Za-z0-9._-]{1,80}$')) {
-        throw 'ID musí mít 1 až 80 znaků. Použijte písmena bez diakritiky, číslice, tečku, podtržítko nebo pomlčku.'
+        throw (Get-TrayString 'invalid')
     }
     $start = [Diagnostics.ProcessStartInfo]::new((Get-TrayExecutable 'Cli'))
     $start.UseShellExecute = $false
@@ -71,12 +125,12 @@ function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
     try {
         $json = $cli.StandardOutput.ReadToEndAsync()
         $errorText = $cli.StandardError.ReadToEndAsync()
-        if (!$cli.WaitForExit(105000)) { $cli.Kill(); throw 'Broker neodpověděl včas.' }
+        if (!$cli.WaitForExit(105000)) { $cli.Kill(); throw (Get-TrayString 'timeout') }
         if ($cli.ExitCode -ne 0) {
-            if ($errorText.Result -match 'identity_(busy|denied|unavailable)') { throw 'Ověření identity nebylo dokončeno. Zkontrolujte Windows Hello.' }
-            if ($errorText.Result -match 'client_already_paired') { throw 'Tento klient je již spárován. Pro nový token nejprve zrušte jeho párování v sekci Klienti.' }
-            if ($errorText.Result -match 'client_not_paired') { throw 'Nejdříve spárujte klienta bez ID konverzace.' }
-            throw 'Vydání tokenu se nezdařilo. Zkontrolujte připojení k brokeru.'
+            if ($errorText.Result -match 'identity_(busy|denied|unavailable)') { throw (Get-TrayString 'identity') }
+            if ($errorText.Result -match 'client_already_paired') { throw (Get-TrayString 'paired') }
+            if ($errorText.Result -match 'client_not_paired') { throw (Get-TrayString 'unpaired') }
+            throw (Get-TrayString 'failed')
         }
         return ($json.Result | ConvertFrom-Json).clientToken
     } finally { $cli.Dispose() }
@@ -84,7 +138,7 @@ function Invoke-ClientPairing([string]$ClientId, [string]$Conversation) {
 
 function Show-PairingDialog {
     $form = [Windows.Forms.Form]::new()
-    $form.Text = 'Credential Broker · Přidat klienta'
+    $form.Text = (Get-TrayString 'title')
     $form.Font = [Drawing.Font]::new('Segoe UI', 10)
     $form.FormBorderStyle = 'FixedDialog'
     $form.StartPosition = 'CenterScreen'
@@ -98,24 +152,24 @@ function Show-PairingDialog {
         $form.Controls.Add($item)
         return $item
     }
-    $null = Add-PairField Label 'ID klienta pro CB_CLIENT_ID' 18 24
+    $null = Add-PairField Label (Get-TrayString 'client') 18 24
     $client = Add-PairField TextBox '' 43 29
-    $null = Add-PairField Label 'ID konverzace (při prvním párování nechte prázdné)' 85 24
+    $null = Add-PairField Label (Get-TrayString 'conversation') 85 24
     $conversation = Add-PairField TextBox '' 110 29
-    $issue = Add-PairField Button 'Vydat token pro klienta' 150 36
-    $null = Add-PairField Label 'CB_CLIENT_TOKEN · uložte do chráněného prostředí MCP' 204 24
+    $issue = Add-PairField Button (Get-TrayString 'issue') 150 36
+    $null = Add-PairField Label (Get-TrayString 'store') 204 24
     $result = Add-PairField TextBox '' 230 29
     $result.ReadOnly = $true
     $result.UseSystemPasswordChar = $true
-    $show = Add-PairField CheckBox 'Zobrazit token do zavření okna' 263 28
+    $show = Add-PairField CheckBox (Get-TrayString 'show') 263 28
     $show.Add_CheckedChanged({ $result.UseSystemPasswordChar = !$show.Checked })
-    $notice = Add-PairField Label 'Pro opakované povolení otevřete dialog znovu a vyplňte ID konverzace. Každý token patří jediné instanci MCP.' 306 53
+    $notice = Add-PairField Label (Get-TrayString 'help') 306 53
     $issue.Add_Click({
         try {
             $result.Text = Invoke-ClientPairing $client.Text.Trim() $conversation.Text.Trim()
             $client.ReadOnly = $conversation.ReadOnly = $true
             $issue.Enabled = $false
-            $notice.Text = 'Token byl vydán. Po zavření okna jej už nelze znovu zobrazit. Nevkládejte jej do konverzace.'
+            $notice.Text = (Get-TrayString 'issued')
         } catch { $notice.Text = $_.Exception.Message }
     })
     try { $null = $form.ShowDialog() }
@@ -209,7 +263,7 @@ function Get-TrayNotificationText($Request) {
     $client = ([string]$Request.principalId -split '\|client:' )[-1] -split '\|scope:' | Select-Object -First 1
     $profile = if ($Request.profileId) { [string]$Request.profileId } else { [string]$Request.resourceId }
     # Do not include the agent's reason, credential fields, or other free-form request data.
-    return "Klient: $(Format-TrayField $client 36)`nProstředí: $(Format-TrayField $Request.environment 20)`nProfil: $(Format-TrayField $profile 48)`nPlatnost: $($Request.requestedTtlSeconds) s"
+    return "$(Get-TrayString clientLabel): $(Format-TrayField $client 36)`n$(Get-TrayString environment): $(Format-TrayField $Request.environment 20)`n$(Get-TrayString profile): $(Format-TrayField $profile 48)`n$(Get-TrayString ttl): $($Request.requestedTtlSeconds) s"
 }
 
 function Get-TrayRequestUrl([string]$RequestId) {
@@ -246,7 +300,12 @@ function Test-TrayPresentation {
             throw 'Tray icon or badge check failed.'
         }
         $sample = [pscustomobject]@{ principalId = 'local|client:tester|scope:x'; environment = 'Prod'; profileId = 'ProdAdmin'; requestedTtlSeconds = 120; reason = 'must-not-appear' }
-        $message = Get-TrayNotificationText $sample
+        $savedLanguage = $script:language
+        foreach ($script:language in @('cs', 'en')) {
+            $message = Get-TrayNotificationText $sample
+            if ($message -notmatch [regex]::Escape((Get-TrayString clientLabel))) { throw 'Tray language check failed.' }
+        }
+        $script:language = $savedLanguage
         if ($message -notmatch 'tester' -or $message -notmatch 'ProdAdmin' -or $message -notmatch '120' -or
             $message -match 'must-not-appear' -or (Get-TrayRequestUrl 'req_test') -ne '#requests/req_test') {
             throw 'Tray notification or request link check failed.'
@@ -266,9 +325,15 @@ $trayIcon = New-BrokerTrayIcon 0
 $tray.Icon = $trayIcon
 $tray.Text = 'Credential Broker'
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$null = $menu.Items.Add('Otevřít správu', $null, { Show-BrokerWindow })
-$null = $menu.Items.Add('Spárovat klienta nebo konverzaci', $null, { Show-PairingDialog })
-$null = $menu.Items.Add('Ukončit', $null, { [System.Windows.Forms.Application]::Exit() })
+$openItem = $menu.Items.Add((Get-TrayString 'open'), $null, { Show-BrokerWindow })
+$pairItem = $menu.Items.Add((Get-TrayString 'pair'), $null, { Show-PairingDialog })
+$quitItem = $menu.Items.Add((Get-TrayString 'quit'), $null, { [System.Windows.Forms.Application]::Exit() })
+$menu.Add_Opening({
+    $script:language = Get-TrayLanguage
+    $openItem.Text = Get-TrayString open
+    $pairItem.Text = Get-TrayString pair
+    $quitItem.Text = Get-TrayString quit
+})
 $tray.ContextMenuStrip = $menu
 $tray.Add_DoubleClick({ Show-BrokerWindow })
 try {
@@ -298,7 +363,7 @@ try {
             return
         }
         Write-Host 'Credential Broker: desktop (WebView2)'
-        Write-Host 'Pro ukončení použijte ikonu Credential Broker v oznamovací oblasti.'
+        Write-Host (Get-TrayString 'exitHint')
         Show-BrokerWindow
     }
     $tray.Visible = $true
@@ -321,12 +386,13 @@ try {
         }
         if ($broker.HasExited -or $ui.HasExited) {
             $script:lastBalloonRequestId = $null
-            $tray.ShowBalloonTip(5000, 'Credential Broker', 'Broker nebo správa byla ukončena. Zkontrolujte konfiguraci.', [System.Windows.Forms.ToolTipIcon]::Error)
+            $tray.ShowBalloonTip(5000, 'Credential Broker', (Get-TrayString 'stopped'), [System.Windows.Forms.ToolTipIcon]::Error)
             [System.Windows.Forms.Application]::Exit()
             return
         }
         $now = [DateTime]::UtcNow
         if ($queueSignal.WaitOne(0) -or $now -ge $script:nextPoll) {
+            $script:language = Get-TrayLanguage
             $script:nextPoll = $now.AddSeconds(5)
             try {
                 $pending = Read-BrokerStatus 'pending'
@@ -336,7 +402,7 @@ try {
                     if (!$script:pendingIds.Contains([string]$request.requestId)) {
                         $script:notificationQueue.Enqueue([pscustomobject]@{
                             Id = [string]$request.requestId
-                            Text = Get-TrayNotificationText $request
+                            Request = $request
                             Important = ($request.environment -in @('Prod','ProdAdmin'))
                         })
                     }
@@ -351,14 +417,15 @@ try {
                     $oldIcon.Dispose()
                     $script:trayCount = $count
                 }
-                $tray.Text = "Credential Broker · Čekající žádosti: $count"
+                $tray.Text = "Credential Broker · $(Get-TrayString pending): $count"
             } catch {
                 # Preserve the last successful snapshot so transient failures do not repeat alerts.
-                $tray.Text = 'Credential Broker · Správa nedostupná'
+                $tray.Text = "Credential Broker · $(Get-TrayString unavailable)"
             }
         }
         # Only mark warnings as seen when Windows has been asked to display them.
         if ($now -ge $script:nextExpiry -and $now -ge $script:nextBalloon) {
+            $script:language = Get-TrayLanguage
             $script:nextExpiry = $now.AddSeconds(15)
             try {
                 $notices = Read-BrokerStatus 'expiry'
@@ -371,9 +438,9 @@ try {
                 }
                 if ($fresh.Count) {
                     $first = $fresh[0]
-                    $title = if ($first.stage -eq 'expired') { 'Platnost údaje skončila' } elseif ($first.stage -eq 'critical') { 'Platnost údaje brzy skončí' } else { 'Blíží se konec platnosti' }
+                    $title = if ($first.stage -eq 'expired') { (Get-TrayString 'expired') } elseif ($first.stage -eq 'critical') { (Get-TrayString 'critical') } else { (Get-TrayString 'warning') }
                     $text = "$(Format-TrayField $first.label 95) · $($first.expires)"
-                    if ($fresh.Count -gt 1) { $text += " (+$($fresh.Count - 1) dalších)" }
+                    if ($fresh.Count -gt 1) { $text += " (+$($fresh.Count - 1) $(Get-TrayString more))" }
                     $script:lastBalloonRequestId = '#vault'
                     $tray.ShowBalloonTip(8000, "CredBroker · $title", $text, [Windows.Forms.ToolTipIcon]::Warning)
                     $script:nextBalloon = $now.AddSeconds(10)
@@ -386,11 +453,12 @@ try {
             while ($script:notificationQueue.Count -gt 0) {
                 $notice = $script:notificationQueue.Dequeue()
                 if (!$script:pendingIds.Contains($notice.Id)) { continue }
+                $script:language = Get-TrayLanguage
                 $script:lastBalloonRequestId = $notice.Id
                 $burst = $script:pendingIds.Count -ge 5
-                $title = if ($burst) { "Credential Broker · Čeká $($script:pendingIds.Count) žádostí" } else { 'Credential Broker · Nová žádost' }
+                $title = if ($burst) { "Credential Broker · $(Get-TrayString waiting) $($script:pendingIds.Count) $(Get-TrayString requests)" } else { "Credential Broker · $(Get-TrayString new)" }
                 $kind = if ($burst -or $notice.Important) { [Windows.Forms.ToolTipIcon]::Warning } else { [Windows.Forms.ToolTipIcon]::Info }
-                $tray.ShowBalloonTip(8000, $title, $notice.Text, $kind)
+                $tray.ShowBalloonTip(8000, $title, (Get-TrayNotificationText $notice.Request), $kind)
                 $script:nextBalloon = $now.AddSeconds(10)
                 break
             }

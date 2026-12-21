@@ -2,7 +2,9 @@
 
 **Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK installed. It builds the solution, starts the broker and opens a desktop dashboard in WebView2. No local HTTP listener or system root certificate is required. Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
 
-To connect a credential to a paired client, open **＋ Přidat přístup** and follow the [access form guide](docs/CREDENTIALS.md).
+**Dashboard language** — Select **English** below **Nastavení** in the sidebar. Select **Čeština** below **Settings** to switch back. On small screens, open the navigation menu first. Switching reloads the view, so finish any unsaved edits first. The dashboard, native credential dialogs and Windows tray use the same preference in `CB_HOME/ui-language.txt` (`cs` by default, or `en`). Profile names, credential values and MCP identifiers stay unchanged.
+
+To connect a credential to a paired client, open **＋ Add access** (**＋ Přidat přístup**) and follow the [access form guide](docs/CREDENTIALS.md).
 
 Running `start.cmd` again restarts the source broker and dashboard before building. This ends active grants and broker-managed processes. Only Release executables from the same checkout and Windows session are targeted. Installed copies and separate MCP deployments are left alone. The diagnostic `start.cmd --check` refuses to interrupt a running source instance.
 

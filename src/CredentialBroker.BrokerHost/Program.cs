@@ -27,6 +27,7 @@ if (args is ["--check-identity"])
 }
 
 var home = BrokerPaths.ResolveHome();
+CredentialBroker.Contracts.UiLanguage.Initialize(home);
 Directory.CreateDirectory(home);
 using var instanceLock = BrokerInstanceLock.Acquire(home);
 var supervised = Environment.GetEnvironmentVariable("CB_ADMIN_STDIN") == "1";

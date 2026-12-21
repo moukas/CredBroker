@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 using CredentialBroker.Contracts;
 
 namespace CredentialBroker.Core;
@@ -24,7 +25,7 @@ public sealed partial class BrokerRuntime
         if (added != null)
             return VerifyIdentityAsync(new IdentityChallenge(revision, added.DisplayName, added.AllowedClients.Single(),
                 ["access.create"], 0, false, null, added.Environment, Workload(added.ProcessProfile)), ct);
-        return VerifyIdentityAsync(new IdentityChallenge(revision, "Změna registru chráněných profilů",
+        return VerifyIdentityAsync(new IdentityChallenge(revision, T("Změna registru chráněných profilů"),
             "local-admin", ["registry.replace"], 0, false, null, BrokerEnvironment.ProdAdmin, null), ct);
     }
 

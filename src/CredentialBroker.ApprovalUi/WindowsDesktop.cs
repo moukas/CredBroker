@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 #if WINDOWS
 using System.Drawing;
 using System.Text;
@@ -12,7 +13,7 @@ using static DesktopServer;
 
 internal sealed class WindowsDesktop(DesktopServer server, bool check, bool tray) : DesktopHost(server, check)
 {
-    private readonly Form window = new() { Text = "CredBroker · Správa přístupů", Width=1200, Height=840,
+    private readonly Form window = new() { Text = T("CredBroker · Správa přístupů"), Width=1200, Height=840,
         MinimumSize = new Size(480,500), StartPosition=FormStartPosition.CenterScreen };
     private WebView2? web;
     private Form? dialog;
@@ -131,7 +132,7 @@ internal sealed class WindowsDesktop(DesktopServer server, bool check, bool tray
     protected override void Failed()
     {
         if (Check) { Environment.ExitCode = 1; Console.Error.WriteLine("Desktop check failed."); Exit(); return; }
-        MessageBox.Show("Správa je zamčená. Zkontrolujte broker a systémové ověření.", "CredBroker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        MessageBox.Show(T("Správa je zamčená. Zkontrolujte broker a systémové ověření."), "CredBroker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         if (!tray) Exit();
     }
     protected override void ShowWindow()
@@ -155,6 +156,7 @@ internal sealed class WindowsDesktop(DesktopServer server, bool check, bool tray
 
     protected override async Task Display(string html, string fragment)
     {
+        window.Text = T("CredBroker · Správa přístupů");
         if (web == null)
         {
             var control = web = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
@@ -229,8 +231,8 @@ internal sealed class WindowsDesktop(DesktopServer server, bool check, bool tray
             var panel = new FlowLayoutPanel { Dock=DockStyle.Fill, AutoScroll=true, WrapContents=false,
                 FlowDirection=FlowDirection.TopDown, Padding=new Padding(16) };
             var actions = new FlowLayoutPanel { Dock=DockStyle.Bottom, FlowDirection=FlowDirection.RightToLeft, Height=64, Padding=new Padding(10) };
-            var ok = new Button { Text=request.PickFile ? "Vybrat soubor" : request.Fields.Length == 0 ? "Potvrdit" : "Uložit", Width=156,Height=34,DialogResult=DialogResult.OK };
-            var cancel = new Button { Text="Zrušit", Width=104,Height=34,DialogResult=DialogResult.Cancel };
+            var ok = new Button { Text=request.PickFile ? T("Vybrat soubor") : request.Fields.Length == 0 ? T("Potvrdit") : T("Uložit"), Width=156,Height=34,DialogResult=DialogResult.OK };
+            var cancel = new Button { Text=T("Zrušit"), Width=104,Height=34,DialogResult=DialogResult.Cancel };
             actions.Controls.AddRange([ok,cancel]);
             form.Controls.AddRange([panel,actions]);
             form.CancelButton=cancel;
@@ -239,7 +241,7 @@ internal sealed class WindowsDesktop(DesktopServer server, bool check, bool tray
             var boxes = new Dictionary<string,TextBox>();
             foreach (var field in request.Fields)
             {
-                Label(field.Label + (field.Optional ? " (volitelné)" : ""));
+                Label(field.Label + (field.Optional ? $" {T("(volitelné)")}" : ""));
                 var box = new TextBox { Width=455, UseSystemPasswordChar=true, MaxLength=24576, ShortcutsEnabled=false };
                 box.KeyDown += (_,args) =>
                 {
@@ -252,10 +254,10 @@ internal sealed class WindowsDesktop(DesktopServer server, bool check, bool tray
                 panel.Controls.Add(box);
                 boxes[field.Name] = box;
                 var tools = new FlowLayoutPanel { Width=460, Height=40 };
-                var paste = new Button { Text="Vložit",Width=96,Height=32 };
+                var paste = new Button { Text=T("Vložit"),Width=96,Height=32 };
                 paste.Click += (_,_) => { try { box.Text=Clipboard.GetText(); } catch { System.Media.SystemSounds.Beep.Play(); } };
                 tools.Controls.Add(paste);
-                var file = new Button { Text="Ze souboru…",Width=150,Height=32 };
+                var file = new Button { Text=T("Ze souboru…"),Width=150,Height=32 };
                 file.Click += (_,_) =>
                 {
                     using var picker = new OpenFileDialog();
@@ -273,7 +275,7 @@ internal sealed class WindowsDesktop(DesktopServer server, bool check, bool tray
                         }
                         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
                     }
-                    catch { MessageBox.Show(form,"Vyberte soubor do 24 KiB ve správném formátu."); }
+                    catch { MessageBox.Show(form,T("Vyberte soubor do 24 KiB ve správném formátu.")); }
                 };
                 tools.Controls.Add(file);
                 panel.Controls.Add(tools);

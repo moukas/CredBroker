@@ -9,6 +9,27 @@ using CredentialBroker.SmokeTests;
 var tests = new List<(string Name, Func<Task> Run)>
 {
     ("Dev resource auto-grants", DevAutoGrant),
+    ("UI language persists independently of credential metadata", () =>
+    {
+        var home = Directory.CreateTempSubdirectory("cb-lang-");
+        try
+        {
+            UiLanguage.Initialize(home.FullName);
+            var label = CredentialCatalog.Find("Password")!.Label;
+            if (UiLanguage.Code != "cs" || UiLanguage.T(label) != "Heslo") throw new Exception("Default locale");
+            UiLanguage.Save("en");
+            UiLanguage.Initialize(home.FullName);
+            if (UiLanguage.T(label) != "Password" || CredentialCatalog.Find("Password")!.Label != "Heslo")
+                throw new Exception("Credential translation");
+            try { UiLanguage.Save("de"); throw new Exception("Invalid locale accepted"); }
+            catch (ArgumentOutOfRangeException) { }
+            File.WriteAllText(Path.Combine(home.FullName, "ui-language.txt"), "bad");
+            UiLanguage.Refresh();
+            if (UiLanguage.Code != "cs") throw new Exception("Invalid locale fallback");
+        }
+        finally { home.Delete(true); }
+        return Task.CompletedTask;
+    }),
     ("Prod resource stays pending until admin approval", ProdRequiresApproval),
     ("Grant is bound to principal", PrincipalBinding),
     ("Paired clients require a token and retain peer binding", ClientPairing),

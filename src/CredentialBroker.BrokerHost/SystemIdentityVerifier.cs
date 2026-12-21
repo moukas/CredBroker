@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CredentialBroker.Core;
@@ -11,15 +12,15 @@ internal sealed class SystemIdentityVerifier : IIdentityVerifier
 
     public async Task<bool> VerifyAsync(IdentityChallenge challenge, CancellationToken ct)
     {
-        var scope = challenge.Reusable ? $"Konverzace {Clean(challenge.ConversationId ?? "")}" : "Jednorázově";
+        var scope = challenge.Reusable ? $"{T("Konverzace")} {Clean(challenge.ConversationId ?? "")}" : T("Jednorázově");
         var message = challenge.Operations is ["security.verify"] ? $"CredBroker • {Clean(challenge.ResourceId)}"
             : challenge.Operations is [var op] && op.StartsWith("vault.", StringComparison.Ordinal) && challenge.TtlSeconds == 0
-            ? $"CredBroker • Trezor • {op} • {Clean(challenge.ResourceId)} • {challenge.Environment}"
+            ? $"{T("CredBroker • Trezor")} • {op} • {Clean(challenge.ResourceId)} • {challenge.Environment}"
             : challenge.Operations is ["access.create"] && challenge.TtlSeconds == 0
-            ? $"CredBroker • Přidat program pro {Clean(challenge.Client)} • {challenge.Environment}\n" +
+            ? $"{T("CredBroker • Přidat program pro")} {Clean(challenge.Client)} • {challenge.Environment}\n" +
               $"{Clean(challenge.Workload ?? "")} • {Clean(challenge.ResourceId)}\n{challenge.RequestId}"
             : challenge.Operations is ["registry.replace"] && challenge.TtlSeconds == 0
-            ? $"CredBroker • Změna registru chráněných profilů • {challenge.RequestId}"
+            ? $"{T("CredBroker • Změna registru chráněných profilů")} • {challenge.RequestId}"
             : $"CredBroker • {challenge.Environment} • {Clean(challenge.ResourceId)}\n" +
             $"{scope}, {challenge.TtlSeconds} s • {Clean(string.Join(", ", challenge.Operations))}\n" +
             $"{Clean(challenge.Client)} • {Clean(challenge.RequestId)}";

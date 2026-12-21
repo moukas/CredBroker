@@ -1,6 +1,8 @@
 """Linux desktop view. Only the native dialog process reads secret values."""
 import base64
 import json
+import os
+import re
 import sys
 import threading
 import gi
@@ -9,12 +11,21 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk
 
 ORIGIN = "https://credbroker.invalid/"
+ENGLISH = os.environ.get("CB_UI_LANGUAGE", "").lower() == "en"
+
+
+def tr(cs, en):
+    return en if ENGLISH else cs
+
+
+def window_title(english):
+    return "CredBroker · " + ("Access management" if english else "Správa přístupů")
 
 
 def choose(parent):
-    picker = Gtk.FileChooserDialog(title="Vyberte soubor", transient_for=parent,
+    picker = Gtk.FileChooserDialog(title=tr("Vyberte soubor", "Select file"), transient_for=parent,
                                    action=Gtk.FileChooserAction.OPEN)
-    picker.add_buttons("Zrušit", Gtk.ResponseType.CANCEL, "Vybrat", Gtk.ResponseType.OK)
+    picker.add_buttons(tr("Zrušit", "Cancel"), Gtk.ResponseType.CANCEL, tr("Vybrat", "Select"), Gtk.ResponseType.OK)
     try:
         return picker.get_filename() if picker.run() == Gtk.ResponseType.OK else None
     finally:
@@ -24,7 +35,7 @@ def choose(parent):
 def dialog(req):
     box = Gtk.Dialog(title="CredBroker · " + req["title"])
     box.set_default_size(520, 200)
-    box.add_buttons("Zrušit", Gtk.ResponseType.CANCEL, "Potvrdit", Gtk.ResponseType.OK)
+    box.add_buttons(tr("Zrušit", "Cancel"), Gtk.ResponseType.CANCEL, tr("Potvrdit", "Confirm"), Gtk.ResponseType.OK)
     area = box.get_content_area()
     area.set_border_width(18)
     area.set_spacing(12)
@@ -49,10 +60,10 @@ def dialog(req):
             entry.set_text(value)
         except (OSError, ValueError):
             entry.set_text("")
-            entry.set_placeholder_text("Chyba souboru nebo velikost nad 24 KiB")
+            entry.set_placeholder_text(tr("Chyba souboru nebo velikost nad 24 KiB", "File error or size exceeds 24 KiB"))
 
     for field in req["fields"]:
-        area.add(Gtk.Label(label=field["label"] + (" (volitelné)" if field["optional"] else "")))
+        area.add(Gtk.Label(label=field["label"] + (tr(" (volitelné)", " (optional)") if field["optional"] else "")))
         row = Gtk.Box(spacing=8)
         entry = Gtk.Entry()
         entry.set_visibility(False)
@@ -60,7 +71,7 @@ def dialog(req):
         entry.set_property("truncate-multiline", False)
         entries[field["name"]] = entry
         row.pack_start(entry, True, True, 0)
-        button = Gtk.Button(label="Ze souboru…")
+        button = Gtk.Button(label=tr("Ze souboru…", "From file…"))
         button.connect("clicked", from_file, entry, field["name"])
         row.add(button)
         area.add(row)
@@ -79,7 +90,7 @@ def dialog(req):
 def view():
     gi.require_version("WebKit2", "4.1")
     from gi.repository import WebKit2
-    window = Gtk.Window(title="CredBroker · Správa přístupů")
+    window = Gtk.Window(title=window_title(ENGLISH))
     window.set_default_size(1160, 800)
     window.connect("destroy", lambda *_: Gtk.main_quit())
     manager = WebKit2.UserContentManager()
@@ -111,6 +122,9 @@ def view():
         if packet is None:
             Gtk.main_quit()
         elif "html" in packet:
+            match = re.search(r'<html\b[^>]*\blang\s*=\s*["\']?([^\s"\'>]+)', packet["html"], re.I)
+            if match:
+                window.set_title(window_title(match.group(1).lower().split("-")[0] == "en"))
             web.load_html(packet["html"], ORIGIN + packet["fragment"])
         else:
             script = "window.cbReceive(" + json.dumps(json.loads(packet["reply"])) + ")"

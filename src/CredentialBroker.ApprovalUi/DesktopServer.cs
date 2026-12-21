@@ -1,3 +1,4 @@
+using static CredentialBroker.Contracts.UiLanguage;
 using CredentialBroker.Contracts;
 using CredentialBroker.Transport;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -40,21 +41,21 @@ internal sealed class DesktopServer(LocalRpcClient admin, string csrf) : IServer
     {
         var path = msg.Path;
         var post = path != "/live" && path != "/";
-        if (post && !Regex.IsMatch(path, @"^/(?:manage/(?:security|verify|create|credential|secret|vault|vault-edit|settings|unpair|revoke)|(?:approve|deny|proposal)/[a-zA-Z0-9_-]+)\z"))
-            return new(msg.Id,403,"Neznámá akce.");
+        if (post && !Regex.IsMatch(path, @"^/(?:manage/(?:language|security|verify|create|credential|secret|vault|vault-edit|settings|unpair|revoke)|(?:approve|deny|proposal)/[a-zA-Z0-9_-]+)\z"))
+            return new(msg.Id,403,T("Neznámá akce."));
         var data = msg.Fields;
         if (post && (data.GetValueOrDefault("csrf") != csrf ||
             data.Keys.Any(k => k.StartsWith("field.") || k.StartsWith("file.") || k is "projectLiteral" or "value" or "dotenv")))
-            return new(msg.Id,403,"Neplatný požadavek.");
+            return new(msg.Id,403,T("Neplatný požadavek."));
         if (post && path.StartsWith("/manage/") && data.GetValueOrDefault("confirm") != "yes")
-            return new(msg.Id,400,"Potvrďte změnu.");
+            return new(msg.Id,400,T("Potvrďte změnu."));
         if (path is "/manage/credential" or "/manage/create" or "/manage/secret")
         {
             var spec = CredentialCatalog.Find(path == "/manage/secret" ? "Token" : data.GetValueOrDefault("kind") ?? "");
-            if (spec == null || data.GetValueOrDefault("confirm") != "yes") return new(msg.Id,400,"Zkontrolujte formulář.");
+            if (spec == null || data.GetValueOrDefault("confirm") != "yes") return new(msg.Id,400,T("Zkontrolujte formulář."));
             var target = path == "/manage/create" ? $"{data.GetValueOrDefault("server")} · {data.GetValueOrDefault("display")} · {data.GetValueOrDefault("environment")}" : data.GetValueOrDefault("id");
-            var result = await prompt(new(spec.Label, target ?? "", spec.Fields));
-            if (result == null) return new(msg.Id,400,"Zápis zrušen.");
+            var result = await prompt(new(T(spec.Label), target ?? "", spec.Fields.Select(f => f with { Label = T(f.Label) }).ToArray()));
+            if (result == null) return new(msg.Id,400,T("Zápis zrušen."));
             foreach (var field in spec.Fields)
                 data[path == "/manage/secret" ? "value" : "field." + field.Name] = result.GetValueOrDefault(field.Name) ?? "";
         }
@@ -62,29 +63,29 @@ internal sealed class DesktopServer(LocalRpcClient admin, string csrf) : IServer
         {
             var pending = await admin.CallAsync<PendingRequestView[]>("admin.requests.pending", cancellationToken: ct);
             var request = pending.SingleOrDefault(r => r.RequestId == path.Split('/')[2]);
-            if (request == null) return new(msg.Id,409,"Žádost již není aktuální.");
+            if (request == null) return new(msg.Id,409,T("Žádost již není aktuální."));
             var p = request.Proposal;
-            var detail = $"{request.ResourceDisplayName} · {request.Environment}\n{request.PrincipalId}\n{request.ConversationId}\n" +
+            var detail = $"{Dashboard.RequestTitle(request)} · {request.Environment}\n{request.PrincipalId}\n{request.ConversationId}\n" +
                 (request.Workload ?? data.GetValueOrDefault("executable")) + "\n" + string.Join(", ", request.Operations);
             if (p == null) detail += $" · {data.GetValueOrDefault("ttlSeconds")} s · " +
-                (data.GetValueOrDefault("reusable") == "true" ? "pro konverzaci" : "jednou");
-            if (p?.Selection is { } pos) detail += $"\n{pos.File} · řádek {pos.Line}, sloupec {pos.Column}, {pos.Count} znaků";
+                (data.GetValueOrDefault("reusable") == "true" ? T("pro konverzaci") : T("jednou"));
+            if (p?.Selection is { } pos) detail += $"\n{pos.File} · {T("řádek")} {pos.Line}{T(", sloupec")} {pos.Column}, {pos.Count} {T("znaků")}";
             else if (p?.EnvKey != null) detail += "\n.env · " + p.EnvKey;
             var file = p?.Selection != null || p is { Source:"dotenv", ConfiguredFile:false };
-            var result = await prompt(new(p == null ? "Povolit přístup?" : "Schválit zápis do trezoru?", detail, [], file));
-            if (result == null) return new(msg.Id,400,"Zrušeno. Žádost zůstává otevřená.");
+            var result = await prompt(new(p == null ? T("Povolit přístup?") : T("Schválit zápis do trezoru?"), detail, [], file));
+            if (result == null) return new(msg.Id,400,T("Zrušeno. Žádost zůstává otevřená."));
             if (file)
             {
                 var selected = result["path"];
                 var limit = p!.Selection != null ? 8388608 : 65536;
                 if (new FileInfo(selected) is not { Exists:true, LinkTarget:null } info || info.Length > limit)
-                    return new(msg.Id,400,"Neplatný soubor nebo překročený limit velikosti.");
+                    return new(msg.Id,400,T("Neplatný soubor nebo překročený limit velikosti."));
                 using var input = File.OpenRead(selected);
                 var bytes = new byte[limit+1];
                 try
                 {
                     var n = await input.ReadAtLeastAsync(bytes,limit+1,false,ct);
-                    if (n > limit) return new(msg.Id,400,"Soubor je příliš velký.");
+                    if (n > limit) return new(msg.Id,400,T("Soubor je příliš velký."));
                     var content = new UTF8Encoding(false,true).GetString(bytes,0,n).TrimStart('\uFEFF');
                     if (p.Selection is { } s)
                     {
@@ -92,7 +93,7 @@ internal sealed class DesktopServer(LocalRpcClient admin, string csrf) : IServer
                         string? row = null;
                         for (var i = 0; i < s.Line; i++) if ((row = lines.ReadLine()) == null) break;
                         if (info.Name != s.File || row == null || s.Column-1+s.Count > row.Length)
-                            return new(msg.Id,400,"Soubor nebo pozice nesouhlasí.");
+                            return new(msg.Id,400,T("Soubor nebo pozice nesouhlasí."));
                         data["projectLiteral"] = row.Substring(s.Column-1,s.Count);
                     }
                     else data["projectLiteral"] = content;

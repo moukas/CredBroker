@@ -5,6 +5,11 @@ import Foundation
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let local = "https://credbroker.invalid/"
+let english = ProcessInfo.processInfo.environment["CB_UI_LANGUAGE"]?.lowercased() == "en"
+func tr(_ cs: String, _ en: String) -> String { english ? en : cs }
+func windowTitle(_ english: Bool) -> String {
+    "CredBroker · " + (english ? "Access management" : "Správa přístupů")
+}
 func readPacket() -> [String:Any]? {
     guard let line = readLine(), let data = line.data(using: .utf8) else { return nil }
     return (try? JSONSerialization.jsonObject(with: data)) as? [String:Any]
@@ -23,8 +28,8 @@ func prompt(_ req: [String:Any]) -> [String:String]? {
     let alert = NSAlert()
     alert.messageText = req["title"] as? String ?? "CredBroker"
     alert.informativeText = req["detail"] as? String ?? ""
-    alert.addButton(withTitle:"Zrušit")
-    alert.addButton(withTitle:"Potvrdit")
+    alert.addButton(withTitle:tr("Zrušit", "Cancel"))
+    alert.addButton(withTitle:tr("Potvrdit", "Confirm"))
     if alert.runModal() != .alertSecondButtonReturn { return nil }
     var result = [String:String]()
     if req["pickFile"] as? Bool == true {
@@ -34,14 +39,14 @@ func prompt(_ req: [String:Any]) -> [String:String]? {
     for field in req["fields"] as? [[String:Any]] ?? [] {
         guard let name = field["name"] as? String, let label = field["label"] as? String else { return nil }
         let ask = NSAlert()
-        ask.messageText = label + ((field["optional"] as? Bool == true) ? " (volitelné)" : "")
+        ask.messageText = label + ((field["optional"] as? Bool == true) ? tr(" (volitelné)", " (optional)") : "")
         ask.informativeText = alert.informativeText
         let box = NSSecureTextField(frame: NSRect(x:0,y:0,width:400,height:26))
         ask.accessoryView = box
         ask.window.initialFirstResponder = box
-        ask.addButton(withTitle:"Pokračovat")
-        ask.addButton(withTitle:"Ze souboru…")
-        ask.addButton(withTitle:"Zrušit")
+        ask.addButton(withTitle:tr("Pokračovat", "Continue"))
+        ask.addButton(withTitle:tr("Ze souboru…", "From file…"))
+        ask.addButton(withTitle:tr("Zrušit", "Cancel"))
         switch ask.runModal() {
         case .alertFirstButtonReturn:
             result[name] = box.stringValue
@@ -72,7 +77,7 @@ final class ViewHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
         web = WKWebView(frame:.zero,configuration:config)
         web.navigationDelegate = self
         window.delegate = self
-        window.title = "CredBroker · Správa přístupů"
+        window.title = windowTitle(english)
         window.contentView = web
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -105,6 +110,11 @@ final class ViewHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NS
     }
     func update(_ packet:[String:Any]) {
         if let html = packet["html"] as? String {
+            if let regex = try? NSRegularExpression(pattern: #"<html\b[^>]*\blang\s*=\s*["']?([^\s"'>]+)"#, options: .caseInsensitive),
+               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+               let range = Range(match.range(at: 1), in: html) {
+                window.title = windowTitle(html[range].lowercased().split(separator: "-").first == "en")
+            }
             web.loadHTMLString(html,baseURL:URL(string:local + (packet["fragment"] as? String ?? "")))
         } else if let reply = packet["reply"] as? String {
             web.evaluateJavaScript("window.cbReceive(" + reply + ")",completionHandler:nil)

@@ -1,17 +1,19 @@
 (() => {
   "use strict";
+  const english = document.documentElement.lang === "en";
+  const t = (cs, en) => english ? en : cs;
   const $ = (q, root = document) => root.querySelector(q);
   const all = (q, root = document) => [...root.querySelectorAll(q)];
   if (!$("#requests")) return;
   const pages = {
-    requests: ["Žádosti o přístup", "Zkontrolujte cíl, oprávnění a dobu platnosti."],
-    overview: ["Přehled", "Provoz brokeru a platnost přihlašovacích údajů."],
-    access: ["Konverzace", "Odvoláním přístupu zastavíte i jeho běžící procesy."],
-    create: ["Přidat přístup", "Vyberte službu ze seznamu nebo napište novou. Každý přístup pojmenujte podle jeho účelu."],
-    clients: ["Aplikace", "Párování propojuje klienta s účtem v operačním systému."],
-    audit: ["Historie událostí", "Posledních 25 událostí brokeru v místním čase."],
-    vault: ["Trezor", "Spravujte přihlašovací údaje bez zveřejnění jejich hodnot."],
-    settings: ["Nastavení", "Správa registru serverů, profilů a pravidel přístupu."]
+    requests: [t("Žádosti o přístup", "Access requests"), t("Zkontrolujte cíl, oprávnění a dobu platnosti.", "Check the target, permissions and duration.")],
+    overview: [t("Přehled", "Overview"), t("Provoz brokeru a platnost přihlašovacích údajů.", "Broker activity and credential expiry.")],
+    access: [t("Konverzace", "Conversations"), t("Odvoláním přístupu zastavíte i jeho běžící procesy.", "Revoking access also stops its running processes.")],
+    create: [t("Přidat přístup", "Add access"), t("Vyberte službu ze seznamu nebo napište novou. Každý přístup pojmenujte podle jeho účelu.", "Select a service or enter a new one. Name each access by its purpose.")],
+    clients: [t("Aplikace", "Applications"), t("Párování propojuje klienta s účtem v operačním systému.", "Pairing links the client to an operating system account.")],
+    audit: [t("Historie událostí", "Event history"), t("Posledních 25 událostí brokeru v místním čase.", "The last 25 broker events in local time.")],
+    vault: [t("Trezor", "Vault"), t("Spravujte přihlašovací údaje bez zveřejnění jejich hodnot.", "Manage credentials without revealing their values.")],
+    settings: [t("Nastavení", "Settings"), t("Správa registru serverů, profilů a pravidel přístupu.", "Manage security, servers, profiles and access rules.")]
   };
   let selected, descending = false, timer, polling, saving = false, generation = 0;
   let nextSelection = true;
@@ -22,7 +24,7 @@
     box.classList.toggle("error", error);
     const close = document.createElement("button");
     close.textContent = "×";
-    close.setAttribute("aria-label", "Zavřít zprávu");
+    close.setAttribute("aria-label", t("Zavřít zprávu", "Dismiss message"));
     close.onclick = () => box.hidden = true;
     box.replaceChildren(document.createTextNode(message), close);
     clearTimeout(timer);
@@ -36,7 +38,7 @@
       selected = target;
       nextSelection = false;
       filter();
-      if (!selected) notify("Tato žádost už není ve frontě. Stav ověříte v historii.");
+      if (!selected) notify(t("Tato žádost už není ve frontě. Stav ověříte v historii.", "This request is no longer in the queue. Check its status in History."));
     }
     const key = Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : "requests";
     for (const el of all(".view")) el.hidden = el.id !== key;
@@ -80,7 +82,7 @@
   function ages() {
     for (const node of all(".countdown")) {
       const remaining = Math.ceil((Date.parse(node.dataset.expiry) - Date.now()) / 1000);
-      node.textContent = remaining <= 0 ? "Platnost skončila" : "Zbývá " +
+      node.textContent = remaining <= 0 ? t("Platnost skončila", "Expired") : t("Zbývá ", "Time left ") +
         (remaining >= 86400 ? Math.floor(remaining / 86400) + " d" : remaining >= 3600 ?
         Math.floor(remaining / 3600) + " h " + Math.floor(remaining % 3600 / 60) + " min" :
         remaining >= 60 ? Math.floor(remaining / 60) + " min " + remaining % 60 + " s" : remaining + " s");
@@ -88,8 +90,8 @@
     for (const age of all(".age")) {
       const dt = new Date(age.dataset.date);
       const minutes = Math.max(0, Math.floor((Date.now() - dt)/60000));
-      age.textContent = !minutes ? "právě teď" : minutes < 60 ? "před " + minutes + " min" : Math.floor(minutes/60) + " h " + minutes%60 + " min";
-      age.title = dt.toLocaleString("cs");
+      age.textContent = !minutes ? t("právě teď", "just now") : minutes < 60 ? (english ? minutes + " min ago" : "před " + minutes + " min") : Math.floor(minutes/60) + " h " + minutes%60 + " min";
+      age.title = dt.toLocaleString(document.documentElement.lang);
     }
   }
   $("#rows").onclick = e => {
@@ -104,7 +106,7 @@
   $("#clear").onclick = () => {$("#search").value = $("#env").value = ""; nextSelection = true; filter();};
   $("#order").onclick = () => {
     descending = !descending;
-    $("#order").textContent = descending ? "Nejnovější první" : "Nejstarší první";
+    $("#order").textContent = descending ? t("Nejnovější první", "Newest first") : t("Nejstarší první", "Oldest first");
     $("#rows").replaceChildren(...rows().reverse());
   };
   // Preserve typed text and focus in unchanged requests. Never retarget an open approval form.
@@ -127,8 +129,8 @@
   function connection(ok) {
     const badge = $("#connection");
     badge.classList.toggle("down", !ok);
-    badge.lastChild.textContent = ok ? " Připojeno" : " Odpojeno";
-    badge.title = ok ? "Aktualizováno " + new Date().toLocaleTimeString("cs") : "Broker není dostupný";
+    badge.lastChild.textContent = ok ? t(" Připojeno", " Connected") : t(" Odpojeno", " Disconnected");
+    badge.title = ok ? t("Aktualizováno ", "Updated ") + new Date().toLocaleTimeString(document.documentElement.lang) : t("Broker není dostupný", "Broker unavailable");
   }
   async function update(force = false) {
     if (!force && (polling || saving || document.hidden)) return;
@@ -140,7 +142,7 @@
       const fresh = new DOMParser().parseFromString(await resp.text(), "text/html");
       if (sequence !== generation) return;
       if ($("input[name=csrf]", fresh)?.value && $("input[name=csrf]", fresh).value !== $("input[name=csrf]").value) {
-        notify("Správa byla restartována. Před další změnou znovu načtěte stránku.", true);
+        notify(t("Správa byla restartována. Před další změnou znovu načtěte stránku.", "The dashboard restarted. Reload before making another change."), true);
         return;
       }
       const first = !rows().length;
@@ -150,7 +152,7 @@
       if (selected && !rows().some(r => r.dataset.id === selected)) {
         nextSelection = false;
         selected = null;
-        if (!saving) notify("Žádost již není ve frontě. Stav ověříte v historii.");
+        if (!saving) notify(t("Žádost již není ve frontě. Stav ověříte v historii.", "The request is no longer queued. Check its status in History."));
       }
       for (const id of ["sessions","servers","paired","events","vaultOverview"]) {
         const node = $("#"+id), newer = $("#"+id,fresh);
@@ -166,7 +168,7 @@
     } catch {
       if (sequence === generation) {
         connection(false);
-        if (force) notify("Stav se nepodařilo načíst. Před dalším rozhodnutím obnovte připojení.",true);
+        if (force) notify(t("Stav se nepodařilo načíst. Před dalším rozhodnutím obnovte připojení.", "Could not load the current status. Reconnect before making another decision."),true);
       }
     } finally { polling = false; }
   }
@@ -197,7 +199,7 @@
             total > 24576) {
           e.preventDefault();
           e.stopImmediatePropagation();
-          notify("Vyplňte povinné hodnoty. Celkový limit včetně Base64 je 24 KiB.", true);
+          notify(t("Vyplňte povinné hodnoty. Celkový limit včetně Base64 je 24 KiB.", "Fill in the required values. The total limit is 24 KiB including Base64."), true);
           return;
         }
       }
@@ -210,7 +212,7 @@
           } catch {
             e.preventDefault();
             e.stopImmediatePropagation();
-            notify("JSON musí obsahovat neprázdný objekt.", true);
+            notify(t("JSON musí obsahovat neprázdný objekt.", "JSON must contain a non-empty object."), true);
           }
         }
       }
@@ -225,20 +227,20 @@
     if (data.get("expiry")) data.set("expiresAt", new Date(data.get("expiry")).toISOString());
     if (form.dataset.revision) data.set("revision", form.dataset.revision);
     const operation = data.get("operation");
-    if (operation === "verify" && !confirm("Odeslat token přímo službě " + button.dataset.provider + " pro ověření přihlášení?")) return;
+    if (operation === "verify" && !confirm(t("Odeslat token přímo službě ", "Send the token directly to ") + button.dataset.provider + t(" pro ověření přihlášení?", " to verify sign-in?"))) return;
     if (path === "/manage/vault" && ["delete","disable"].includes(operation)) {
       const row = form.closest(".vaultRow");
-      const warning = operation === "delete" ? "Trvale odstranit údaj? Profily zůstanou bez hodnoty." : "Deaktivovat údaj?";
-      if (!confirm(row.dataset.title + "\n" + warning + " Zruší se související oprávnění a běžící úlohy všech propojených profilů.")) return;
+      const warning = operation === "delete" ? t("Trvale odstranit údaj? Profily zůstanou bez hodnoty.", "Permanently delete this credential? Profiles will have no value.") : t("Deaktivovat údaj?", "Disable this credential?");
+      if (!confirm(row.dataset.title + "\n" + warning + t(" Zruší se související oprávnění a běžící úlohy všech propojených profilů.", " This will revoke related grants and stop running jobs for all linked profiles."))) return;
     }
     if (path.startsWith("/proposal/") && data.has("executable") &&
         (!!data.get("executable").trim() === data.has("checkOnly") || data.has("checkOnly") && data.get("arguments").trim())) {
-      notify("Vyberte buď konkrétní program, nebo pouze test předání bez argumentů.",true);
+      notify(t("Vyberte buď konkrétní program, nebo pouze test předání bez argumentů.", "Select a specific program or a delivery test without arguments."),true);
       return;
     }
     if (path === "/manage/settings") {
       try { if (!Array.isArray(JSON.parse(data.get("json")))) throw Error(); }
-      catch { notify("Zkontrolujte JSON. Registr musí být pole profilů.", true); return; }
+      catch { notify(t("Zkontrolujte JSON. Registr musí být pole profilů.", "Check the JSON. The registry must be an array of profiles."), true); return; }
     }
     saving = true;
     generation++;
@@ -250,7 +252,7 @@
         const {projectFile,line,column,count} = selection.dataset;
         const file = selection.files[0];
         if (!file || file.name !== projectFile || file.size > 8388608) {
-          notify("Vyberte uvedený soubor do 8 MiB.", true);
+          notify(t("Vyberte uvedený soubor do 8 MiB.", "Select the specified file up to 8 MiB."), true);
           return;
         }
         let literal;
@@ -260,22 +262,22 @@
           literal = row?.slice(column-1, Number(column)-1+Number(count));
         } catch { /* Invalid file. Do not log its contents. */ }
         if (!literal || literal.length !== Number(count) || /[\u0000-\u001f\u007f]/.test(literal)) {
-          notify("Pozice nesouhlasí. Zkontrolujte soubor, řádek, sloupec a kódování UTF-8.", true);
+          notify(t("Pozice nesouhlasí. Zkontrolujte soubor, řádek, sloupec a kódování UTF-8.", "The position does not match. Check the file, line, column and UTF-8 encoding."), true);
           return;
         }
         data.set("projectLiteral", literal);
       }
       const verifying = form.dataset.identity === "yes";
-      if (verifying) notify("Dokončete ověření identity v systémovém okně.");
+      if (verifying) notify(t("Dokončete ověření identity v systémovém okně.", "Complete verification in the system dialog."));
       const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path.startsWith("/proposal/") || path.startsWith("/manage/") ? 105000 : 15000)});
       if (!response.ok) {
         if (response.status === 409) await update(true);
-        notify(response.status === 403 ? "Platnost stránky skončila. Načtěte ji znovu." :
-          response.status === 400 || response.status === 409 ? await response.text() : "Operaci se nepodařilo ověřit. Zkontrolujte historii.", true);
+        notify(response.status === 403 ? t("Platnost stránky skončila. Načtěte ji znovu.", "This page expired. Reload it.") :
+          response.status === 400 || response.status === 409 ? await response.text() : t("Operaci se nepodařilo ověřit. Zkontrolujte historii.", "Could not verify the operation. Check History."), true);
         return;
       }
-      if (path === "/manage/verify") { notify("Identita ověřena. Žádné oprávnění nebylo vydáno."); return; }
-      if (path === "/manage/security") { window.cbDesktop ? window.cbDesktop("/reload") : location.reload(); return; }
+      if (path === "/manage/verify") { notify(t("Identita ověřena. Žádné oprávnění nebylo vydáno.", "Identity verified. No access was granted.")); return; }
+      if (path === "/manage/security" || path === "/manage/language") { window.cbDesktop ? window.cbDesktop("/reload") : location.reload(); return; }
       if (path === "/manage/create") {
         form.reset();
         history.replaceState(null, "", "#vault");
@@ -285,17 +287,17 @@
       }
       if (path === "/manage/vault-edit") { sessionStorage.setItem("editedAccess","yes"); window.cbDesktop ? window.cbDesktop("/reload") : location.reload(); return; }
       if (path === "/manage/settings") { window.cbDesktop ? window.cbDesktop("/reload") : location.reload(); return; }
-      const vaultMessages = {verify:"Služba ověřila token pro čtení účtu. Další oprávnění nebyla testována.", check:"Údaj lze dešifrovat a má očekávaný formát. Přihlášení u služby nebylo ověřeno.",
-        delete:"Údaj odstraněn z trezoru. U poskytovatele ho odvolejte zvlášť.", enable:"Údaj aktivován.", disable:"Údaj deaktivován."};
-      const message = path.startsWith("/proposal/") ? "Údaj uložen. Program se nespustil. Použití vyžaduje samostatnou žádost." :
-        path === "/manage/vault" ? vaultMessages[operation] : path.startsWith("/approve/") ? (data.get("reusable") ? "Přístup pro konverzaci povolen." : "Jednorázový přístup povolen.") :
-        path.startsWith("/deny/") ? "Žádost zamítnuta." : (path.endsWith("secret") || path.endsWith("credential")) ? "Údaj uložen do trezoru." :
-        path.endsWith("unpair") ? "Párování zrušeno." : "Přístup odvolán.";
+      const vaultMessages = {verify:t("Služba ověřila token pro čtení účtu. Další oprávnění nebyla testována.", "The provider verified account read access. Other permissions were not tested."), check:t("Údaj lze dešifrovat a má očekávaný formát. Přihlášení u služby nebylo ověřeno.", "The credential can be decrypted and matches the expected format. Provider sign-in was not tested."),
+        delete:t("Údaj odstraněn z trezoru. U poskytovatele ho odvolejte zvlášť.", "Credential removed from the vault. Revoke it separately with the provider."), enable:t("Údaj aktivován.", "Credential enabled."), disable:t("Údaj deaktivován.", "Credential disabled.")};
+      const message = path.startsWith("/proposal/") ? t("Údaj uložen. Program se nespustil. Použití vyžaduje samostatnou žádost.", "Credential saved. The program did not run. Submit a separate request to use it.") :
+        path === "/manage/vault" ? vaultMessages[operation] : path.startsWith("/approve/") ? (data.get("reusable") ? t("Přístup pro konverzaci povolen.", "Access granted for this conversation.") : t("Jednorázový přístup povolen.", "One-time access granted.")) :
+        path.startsWith("/deny/") ? t("Žádost zamítnuta.", "Request denied.") : (path.endsWith("secret") || path.endsWith("credential")) ? t("Údaj uložen do trezoru.", "Credential saved to the vault.") :
+        path.endsWith("unpair") ? t("Párování zrušeno.", "Client unpaired.") : t("Přístup odvolán.", "Access revoked.");
       form.reset();
       if (form.dataset.revision) closeImport();
       notify(message);
       await update(true);
-    } catch { notify("Výsledek není potvrzený. Než akci zopakujete, zkontrolujte historii.",true); }
+    } catch { notify(t("Výsledek není potvrzený. Než akci zopakujete, zkontrolujte historii.", "Result unconfirmed. Check History before trying again."),true); }
     finally {
       if (path.endsWith("secret") && form.elements.value) form.elements.value.value = "";
       if (path.endsWith("credential") || path.endsWith("create")) {
@@ -317,7 +319,7 @@
         kind && d.kind !== kind || state && d.state !== state);
     }
     $("#vaultEmpty").hidden = items.some(r => !r.hidden);
-    $("#vaultEmpty").textContent = items.length ? "Žádné položky neodpovídají výběru." : "Zatím nemáte uložené údaje. Zvolte Přidat přístup.";
+    $("#vaultEmpty").textContent = items.length ? t("Žádné položky neodpovídají výběru.", "No entries match your filters.") : t("Zatím nemáte uložené údaje. Zvolte Přidat přístup.", "No credentials yet. Choose Add access.");
   }
   function refreshVault(fresh) {
     const next = $("#vaultRows", fresh);
@@ -334,7 +336,7 @@
   function closeImport() {
     const panel = $("#vaultImport");
     panel.open = false;
-    $("#importTitle").textContent = "Samostatný údaj";
+    $("#importTitle").textContent = t("Samostatný údaj", "Standalone credential");
     $(".legacy-secret").open = false;
     $(".legacy-secret").hidden = false;
     for (const form of all("form", panel)) {
@@ -348,7 +350,7 @@
   $("#cancelEdit").onclick = () => $("#vaultEditor").hidden = true;
   if (sessionStorage.getItem("editedAccess")) {
     sessionStorage.removeItem("editedAccess");
-    notify("Přístup byl upraven.");
+    notify(t("Přístup byl upraven.", "Access updated."));
   }
   $("#cancelImport").onclick = closeImport;
   $("#vaultImport").ontoggle = e => { if (!e.target.open) closeImport(); };
@@ -382,7 +384,7 @@
     const row = e.target.closest(".vaultRow"), info = row.dataset;
     const panel = $("#vaultImport"), legacy = info.kind === "imported";
     closeImport();
-    $("#importTitle").textContent = info.title + " · " + (info.state === "missing" ? "Doplnit údaj" : "Nahradit údaj");
+    $("#importTitle").textContent = info.title + " · " + (info.state === "missing" ? t("Doplnit údaj", "Add missing credential") : t("Nahradit údaj", "Replace credential"));
     $("#credentialForm").hidden = legacy;
     $(".legacy-secret").hidden = !legacy;
     $(".legacy-secret").open = legacy;
@@ -417,7 +419,7 @@
       const label = field("display").value.trim();
       $("#review").hidden = !service || !label;
       const env = field("environment").value;
-      $("#chatExample").textContent = "„Použij přístup " + label + " pro " + service + " v prostředí " + env + ".“";
+      $("#chatExample").textContent = english ? "“Use " + label + " for " + service + " in " + env + ".”" : "„Použij přístup " + label + " pro " + service + " v prostředí " + env + ".“";
     }
     function policy() {
       const env = field("environment").value, mode = field("approvalMode"), admin = env === "ProdAdmin";
@@ -425,10 +427,10 @@
         option.disabled = admin ? option.value !== "Identity" : env === "Prod" && option.value === "Auto";
       if (admin) mode.value = "Identity";
       else if (env === "Prod" && mode.value === "Auto") mode.value = "Manual";
-      $("#policyNote").textContent = admin ? "Každé použití vyžaduje nové ověření identity." :
-        mode.value === "Identity" ? "Při schválení ověříte identitu v systémovém okně." :
-        mode.value === "Auto" ? "Automaticky projde pouze jednorázový přístup." :
-        "Každou novou žádost schválíte ve správě brokeru.";
+      $("#policyNote").textContent = admin ? t("Každé použití vyžaduje nové ověření identity.", "Each use requires fresh identity verification.") :
+        mode.value === "Identity" ? t("Při schválení ověříte identitu v systémovém okně.", "Verify your identity in the system dialog when approving.") :
+        mode.value === "Auto" ? t("Automaticky projde pouze jednorázový přístup.", "Only one-time access can be approved automatically.") :
+        t("Každou novou žádost schválíte ve správě brokeru.", "Approve each new request in the dashboard.");
     }
     function delivery() {
       $("#program").disabled = $("#program").hidden = field("delivery").value !== "custom";
@@ -436,7 +438,7 @@
     }
     function mapping() {
       const spec = JSON.parse(field("kind").selectedOptions[0].dataset.fields);
-      $("#variables").textContent = "Proměnné procesu · " + spec.map(f => f.environmentVariable).join(", ");
+      $("#variables").textContent = t("Proměnné procesu · ", "Process variables · ") + spec.map(f => f.environmentVariable).join(", ");
     }
     field("server").oninput = service;
     field("environment").onchange = field("approvalMode").onchange = policy;
@@ -449,7 +451,7 @@
     }, 0));
     if (sessionStorage.getItem("createdAccess")) {
       sessionStorage.removeItem("createdAccess");
-      notify("Přístup byl vytvořen a údaj uložen do trezoru.");
+      notify(t("Přístup byl vytvořen a údaj uložen do trezoru.", "Access created and credential saved in the vault."));
     }
     policy(); delivery(); mapping(); preview();
   }
@@ -467,7 +469,7 @@
         try {
           populate(row.dataset.resource);
           if (!selector.value) throw Error();
-        } catch { notify("Profil se změnil. Znovu načtěte stránku.", true); return; }
+        } catch { notify(t("Profil se změnil. Znovu načtěte stránku.", "The profile changed. Reload the page."), true); return; }
       }
       location.hash = "settings";
     }
@@ -480,7 +482,7 @@
       $("#fieldMapping").replaceChildren(...fields.map(f => {
         const item = document.createElement("li");
         const variable = currentProfile?.processProfile?.scriptMode ? "CB_SCRIPT_" + f.name.toUpperCase() : f.environmentVariable;
-        item.textContent = f.label + " → " + variable + (f.optional ? " (volitelné)" : "");
+        item.textContent = f.label + " → " + variable + (f.optional ? t(" (volitelné)", " (optional)") : "");
         return item;
       }));
     }
@@ -502,7 +504,7 @@
     }
     function addBinding(container, key, reference) {
       const label = document.createElement("label");
-      label.textContent = "Odkaz v trezoru pro " + key;
+      label.textContent = t("Odkaz v trezoru pro ", "Vault reference for ") + key;
       const input = document.createElement("input");
       input.dataset.binding = key;
       input.value = reference;
@@ -525,10 +527,10 @@
       if (admin) mode.value = "Identity";
       else if (!auto && mode.value === "Auto") mode.value = "Manual";
       mode.disabled = admin;
-      $("#approvalHint").textContent = admin ? "Každé použití vyžaduje nové ověření. Povolení pro konverzaci není dostupné." :
-        mode.value === "Identity" ? "Schválení vyžaduje ověření v operačním systému." :
-        !auto ? "Automatické schválení není dostupné pro produkci ani ověřované skripty." :
-        "Automatické schválení platí pro jednorázový přístup. Opakované použití schvalujete ručně.";
+      $("#approvalHint").textContent = admin ? t("Každé použití vyžaduje nové ověření. Povolení pro konverzaci není dostupné.", "Each use requires fresh verification. Conversation consent is unavailable.") :
+        mode.value === "Identity" ? t("Schválení vyžaduje ověření v operačním systému.", "Approval requires verification by the operating system.") :
+        !auto ? t("Automatické schválení není dostupné pro produkci ani ověřované skripty.", "Automatic approval is unavailable for production and verified scripts.") :
+        t("Automatické schválení platí pro jednorázový přístup. Opakované použití schvalujete ručně.", "Automatic approval covers one-time access. Reuse requires manual approval.");
     }
     field("environment").onchange = field("approvalMode").onchange = constrainApproval;
     function populate(id) {
@@ -565,7 +567,7 @@
     }
     try { populate(); } catch { form.hidden = true; $("#advanced").open = true; }
     selector.onchange = () => {
-      if (dirty) { selector.value = previous; notify("Nejprve připravte rozepsané změny.", true); return; }
+      if (dirty) { selector.value = previous; notify(t("Nejprve připravte rozepsané změny.", "Stage your pending changes first."), true); return; }
       populate(selector.value);
     };
     field("bindingMode").onchange = bindingMode;
@@ -579,20 +581,20 @@
     raw.oninput = () => {
       form.hidden = true;
       commit.elements.confirm.checked = false;
-      $("#changes").textContent = "Upravujete JSON. Po uložení se formulář znovu načte.";
+      $("#changes").textContent = t("Upravujete JSON. Po uložení se formulář znovu načte.", "Editing JSON. The form will reload after you save.");
     };
     commit.onsubmit = e => {
       if (!dirty) return;
       e.preventDefault();
       e.stopPropagation();
-      notify("Nejprve klikněte na Připravit změny.", true);
+      notify(t("Nejprve klikněte na Připravit změny.", "Click Stage changes first."), true);
     };
     form.onsubmit = e => {
       e.preventDefault();
       const profiles = JSON.parse(raw.value);
       const profile = profiles.find(p => p.id === selector.value);
       if (!profile || !field("display").value.trim() || list("clients").some(c => !/^[a-zA-Z0-9._-]{1,80}$/.test(c))) {
-        notify("Ověřte název profilu a ID klientů.", true);
+        notify(t("Ověřte název profilu a ID klientů.", "Check the profile name and client IDs."), true);
         return;
       }
       profile.displayName = field("display").value.trim();
@@ -608,7 +610,7 @@
       profile.approvalMode = field("approvalMode").value;
       if (field("bindingMode").value === "typed") {
         if (!profile.processProfile || !field("credentialReference").value.trim()) {
-          notify("Vyplňte odkaz na typovaný údaj.", true); return;
+          notify(t("Vyplňte odkaz na typovaný údaj.", "Enter the typed credential reference."), true); return;
         }
         profile.credentialKind = field("credentialKind").value;
         profile.processProfile.credentialReference = field("credentialReference").value.trim();
@@ -620,7 +622,7 @@
           profile.processProfile.staticSecretBindings ??= {};
         }
         for (const input of all("[data-binding]", form)) {
-          if (!input.value.trim()) { notify("Odkaz na údaj musí být vyplněný.",true); return; }
+          if (!input.value.trim()) { notify(t("Odkaz na údaj musí být vyplněný.", "A credential reference is required."),true); return; }
           profile.processProfile.staticSecretBindings[input.dataset.binding] = input.value.trim();
         }
       }
@@ -628,7 +630,7 @@
       raw.readOnly = dirty = false;
       commit.elements.confirm.checked = false;
       populate(profile.id);
-      $("#changes").textContent = "Změny profilu " + profile.id + " jsou připravené. Pro použití je níže potvrďte a uložte.";
+      $("#changes").textContent = t("Změny profilu ", "Changes to profile ") + profile.id + t(" jsou připravené. Pro použití je níže potvrďte a uložte.", " are staged. Confirm and save them below to apply.");
       commit.scrollIntoView({block:"nearest"});
     };
   }
