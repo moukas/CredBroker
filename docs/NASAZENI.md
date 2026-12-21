@@ -2,6 +2,8 @@
 
 Jazyk správy přepnete tlačítkem **English** pod položkou **Nastavení** v levém menu. Zpět se přepnete tlačítkem **Čeština** pod **Settings**. Na úzké obrazovce nejdřív otevřete menu. Před přepnutím dokončete úpravy, protože se obrazovka znovu načte. Volbu v `CB_HOME/ui-language.txt` (výchozí `cs`, případně `en`) používají i dialogy pro zadávání údajů a nabídka u hodin ve Windows. Názvy profilů, hodnoty v trezoru a identifikátory MCP zůstávají stejné.
 
+Párování Codexu, Claude Code, VS Code, OpenCode a GitHub Copilot SDK popisuje [návod k připojení agentů](HOSTS.md).
+
 Verze pro pilotní nasazení pod jedním důvěryhodným účtem. Pro první ověření použijte testovací token. Všechny komponenty aktualizujte společně včetně MCP a CLI. Přenos RPC nyní vyžaduje TLS. Pro citlivou produkci oddělte účet agenta od účtu správce.
 
 ## Windows x64

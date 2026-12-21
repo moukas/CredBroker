@@ -34,8 +34,11 @@ $strings = @{
         conversation = 'ID konverzace (při prvním párování nechte prázdné)'
         issue = 'Vydat token pro klienta'; store = 'CB_CLIENT_TOKEN · uložte do chráněného prostředí MCP'
         show = 'Zobrazit token do zavření okna'
-        codexHelp = 'Spusťte MCP s --codex-threads. Každý chat žádá o vlastní souhlas. Token chraňte před přístupem agenta.'
-        codex = 'Důvěřovat ID vláken z Codexu (--codex-threads)'
+        hostLabel = 'Důvěryhodný zdroj ID konverzace'
+        ordinary = 'Bez automatického ID (ruční párování)'
+        hostHelp = 'Spusťte MCP s --host {0}. Každá konverzace žádá o vlastní souhlas.'
+        hookHelp = 'Claude Code vyžaduje --host claude a hook PreToolUse. Podrobnosti najdete v HOSTS.md.'
+        pluginHelp = 'Použijte adaptér pro {0} podle HOSTS.md. Samotné ID od modelu nestačí.'
         help = 'Pro opakované povolení otevřete dialog znovu a vyplňte ID konverzace. Každý token patří jediné instanci MCP.'
         issued = 'Token byl vydán. Po zavření okna jej už nelze znovu zobrazit. Nevkládejte jej do konverzace.'
         invalid = 'ID musí mít 1 až 80 znaků. Použijte písmena bez diakritiky, číslice, tečku, podtržítko nebo pomlčku.'
@@ -57,8 +60,11 @@ $strings = @{
         conversation = 'Conversation ID (leave blank for initial pairing)'
         issue = 'Issue client token'; store = 'CB_CLIENT_TOKEN · store in the protected MCP environment'
         show = 'Show token until window closes'
-        codexHelp = 'Run MCP with --codex-threads. Each chat needs separate consent. Keep the token out of reach of the agent.'
-        codex = 'Trust Codex thread IDs (--codex-threads)'
+        hostLabel = 'Trusted source of conversation IDs'
+        ordinary = 'No automatic ID (manual pairing)'
+        hostHelp = 'Launch MCP with --host {0}. Each conversation requires separate consent.'
+        hookHelp = 'Claude Code requires --host claude and the PreToolUse hook. See HOSTS.md.'
+        pluginHelp = 'Use the {0} adapter described in HOSTS.md. A model-supplied ID is insufficient.'
         help = 'For another authorization, reopen this dialog and enter the conversation ID. Each token belongs to one MCP instance.'
         issued = 'Token issued. It cannot be shown again after closing this window. Do not paste it into a conversation.'
         invalid = 'ID must be 1 to 80 characters. Use ASCII letters, digits, a period, underscore or hyphen.'
@@ -109,7 +115,9 @@ function Start-TrayChild([string]$Executable) {
     $child.StandardInput.WriteLine($token)
     return $child
 }
-function Invoke-ClientPairing([string]$ClientId, [string]$Conversation, [bool]$CodexThreads = $false) {
+$threadHosts = @('','codex','claude','vscode','opencode','copilot','custom')
+function Invoke-ClientPairing([string]$ClientId, [string]$Conversation, [string]$ThreadHost = '') {
+    if ($ThreadHost -cnotin $threadHosts) { throw (Get-TrayString 'invalid') }
     if ($ClientId -cnotmatch '^[A-Za-z0-9._-]{1,80}$' -or ($Conversation -and $Conversation -cnotmatch '^[A-Za-z0-9._-]{1,80}$')) {
         throw (Get-TrayString 'invalid')
     }
@@ -122,7 +130,7 @@ function Invoke-ClientPairing([string]$ClientId, [string]$Conversation, [bool]$C
     $start.EnvironmentVariables['CB_ADMIN_STDIN'] = '1'
     $start.RedirectStandardInput = $true
     # Both IDs are restricted above to single, unquoted ASCII arguments.
-    $start.Arguments = if ($Conversation) { "client bind $ClientId $Conversation" } elseif ($CodexThreads) { "client pair $ClientId --codex-threads" } else { "client pair $ClientId" }
+    $start.Arguments = if ($Conversation) { "client bind $ClientId $Conversation" } elseif ($ThreadHost) { "client pair $ClientId --host $ThreadHost" } else { "client pair $ClientId" }
     $cli = [Diagnostics.Process]::Start($start)
     $cli.StandardInput.WriteLine($token)
     $cli.StandardInput.Close()
@@ -140,14 +148,14 @@ function Invoke-ClientPairing([string]$ClientId, [string]$Conversation, [bool]$C
     } finally { $cli.Dispose() }
 }
 
-function Show-PairingDialog {
+function Show-PairingDialog([switch]$TestControls) {
     $form = [Windows.Forms.Form]::new()
     $form.Text = (Get-TrayString 'title')
     $form.Font = [Drawing.Font]::new('Segoe UI', 10)
     $form.FormBorderStyle = 'FixedDialog'
     $form.StartPosition = 'CenterScreen'
     $form.MaximizeBox = $false
-    $form.ClientSize = [Drawing.Size]::new(510,405)
+    $form.ClientSize = [Drawing.Size]::new(510,426)
     $form.AutoScaleMode = 'Dpi'
     function Add-PairField([string]$Kind,[string]$Label,[int]$Top,[int]$Height) {
         $item = New-Object "System.Windows.Forms.$Kind"
@@ -158,32 +166,54 @@ function Show-PairingDialog {
     }
     $null = Add-PairField Label (Get-TrayString 'client') 18 24
     $client = Add-PairField TextBox '' 43 29
-    $null = Add-PairField Label (Get-TrayString 'conversation') 85 24
-    $conversation = Add-PairField TextBox '' 110 29
-    $codex = Add-PairField CheckBox (Get-TrayString 'codex') 146 28
-    $codex.Add_CheckedChanged({
-        $notice.Text = if ($codex.Checked) { Get-TrayString codexHelp } else { Get-TrayString help }
-        $conversation.Enabled = !$codex.Checked
-        if ($codex.Checked) { $conversation.Clear() }
-    })
-    $issue = Add-PairField Button (Get-TrayString 'issue') 185 36
-    $null = Add-PairField Label (Get-TrayString 'store') 239 24
-    $result = Add-PairField TextBox '' 265 29
+    $null = Add-PairField Label (Get-TrayString 'hostLabel') 81 24
+    $source = Add-PairField ComboBox '' 106 29
+    $source.DropDownStyle = 'DropDownList'
+    $source.Items.AddRange(@((Get-TrayString 'ordinary'),'Codex','Claude Code','VS Code','OpenCode','GitHub Copilot SDK','MCP adapter'))
+    $source.SelectedIndex = 0
+    $conversationLabel = Add-PairField Label (Get-TrayString 'conversation') 145 24
+    $conversation = Add-PairField TextBox '' 170 29
+    $notice = Add-PairField Label (Get-TrayString 'help') 208 58
+    $issue = Add-PairField Button (Get-TrayString 'issue') 270 36
+    $null = Add-PairField Label (Get-TrayString 'store') 321 24
+    $result = Add-PairField TextBox '' 346 29
     $result.ReadOnly = $true
     $result.UseSystemPasswordChar = $true
-    $show = Add-PairField CheckBox (Get-TrayString 'show') 298 28
+    $show = Add-PairField CheckBox (Get-TrayString 'show') 381 28
     $show.Add_CheckedChanged({ $result.UseSystemPasswordChar = !$show.Checked })
-    $notice = Add-PairField Label (Get-TrayString 'help') 341 53
+    $source.Add_SelectedIndexChanged({
+        $kind = $threadHosts[$source.SelectedIndex]
+        $conversation.Visible = $conversationLabel.Visible = !$kind
+        $notice.Top = if ($kind) { 152 } else { 208 }
+        if ($kind) { $conversation.Clear() }
+        $notice.Text = switch ($kind) {
+            '' { Get-TrayString help }
+            'claude' { Get-TrayString hookHelp }
+            { $_ -in 'opencode','copilot','custom' } { (Get-TrayString pluginHelp) -f $source.Text }
+            default { (Get-TrayString hostHelp) -f $kind }
+        }
+    })
     $issue.Add_Click({
         try {
-            $result.Text = Invoke-ClientPairing $client.Text.Trim() $conversation.Text.Trim() $codex.Checked
-            $codex.Enabled = $false
+            $result.Text = Invoke-ClientPairing $client.Text.Trim() $conversation.Text.Trim() $threadHosts[$source.SelectedIndex]
+            $source.Enabled = $false
             $client.ReadOnly = $conversation.ReadOnly = $true
             $issue.Enabled = $false
             $notice.Text = (Get-TrayString 'issued')
         } catch { $notice.Text = $_.Exception.Message }
     })
-    try { $null = $form.ShowDialog() }
+    try {
+        if ($TestControls) {
+            if ($source.Items.Count -ne $threadHosts.Count) { throw 'Missing pairing mode.' }
+            foreach ($i in 1..($threadHosts.Count - 1)) {
+                $conversation.Text = 'old-id'
+                $source.SelectedIndex = $i
+                if ($conversation.Text -or !$notice.Text -or $notice.Top -ne 152) { throw 'Invalid pairing mode.' }
+            }
+            $source.SelectedIndex = 0
+            if ($notice.Text -ne (Get-TrayString help)) { throw 'Missing manual mode.' }
+        } else { $null = $form.ShowDialog() }
+    }
     finally { $result.Clear(); $form.Dispose() }
 }
 Add-Type -AssemblyName System.Windows.Forms
@@ -313,6 +343,7 @@ function Test-TrayPresentation {
         $sample = [pscustomobject]@{ principalId = 'local|client:tester|scope:x'; environment = 'Prod'; profileId = 'ProdAdmin'; requestedTtlSeconds = 120; reason = 'must-not-appear' }
         $savedLanguage = $script:language
         foreach ($script:language in @('cs', 'en')) {
+            Show-PairingDialog -TestControls
             $message = Get-TrayNotificationText $sample
             if ($message -notmatch [regex]::Escape((Get-TrayString clientLabel))) { throw 'Tray language check failed.' }
         }

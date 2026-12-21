@@ -2,9 +2,11 @@
 
 Start with synthetic values and an isolated broker home. Set `CB_RESOURCE_CONFIG` to an absolute path to a private copy of [the demo registry](../examples/conversation-profiles.json). Start the broker and UI as described in the [README](../README.md). Open the Vault section and import a synthetic value for `demo/prod/read/token` with owner `demo`. The demo workload only checks that GH_TOKEN is present. It makes no network requests.
 
+See [MCP host setup](HOSTS.md) for VS Code, Claude Code, OpenCode, GitHub Copilot SDK and custom adapters.
+
 ## Codex thread binding
 
-Opt in only for a trusted Codex host. Use a new client ID. In the Windows tray select **Pair a client or conversation**, select **Trust Codex thread IDs** and issue the token. Alternatively, in an administrative terminal run `CredentialBroker.Cli client pair codex-host --codex-threads`. Keep the returned token out of chat, the repository, command arguments and logs. Existing ordinary pairings remain single-use.
+Opt in only for a trusted Codex host. Use a new client ID. In the Windows tray select **Pair a client or conversation**, select **Codex** under **Trusted source of conversation IDs** and issue the token. Alternatively, in an administrative terminal run `CredentialBroker.Cli client pair codex-host --codex-threads`. Keep the returned token out of chat, the repository, command arguments and logs. Existing ordinary pairings remain single-use.
 
 Configure the MCP entry to run `CredentialBroker.Mcp --codex-threads` using an absolute path. Supply `CB_CLIENT_ID=codex-host` and the pairing result as `CB_CLIENT_TOKEN` through a trusted launcher restricted to the MCP process. Point it at the same broker home and IPC instance. Never supply the admin token.
 

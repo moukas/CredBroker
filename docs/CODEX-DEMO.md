@@ -17,6 +17,6 @@ Každé spuštění adaptéru má vlastní náhodný identifikátor Windows pipe
 
 Dvě souběžná vlákna a rozvětvení chatu nad jedním dočasným brokerem otestujete přes `py -3 tests/codex-threads.py`. Test používá syntetické hodnoty a vlastní dočasný profil Codexu. Rozvětvení kopíruje historii, oprávnění se automaticky nedědí.
 
-Pro vlastní broker zaškrtněte při párování v nabídce u hodin **Důvěřovat ID vláken z Codexu** a spusťte MCP s parametrem `--codex-threads`. Párovací token předávejte jen procesu MCP. Podrobnosti jsou v [návodu k párování](CONVERSATIONS.md#codex-thread-binding).
+Pro vlastní broker vyberte při párování v nabídce u hodin jako zdroj ID **Codex** a spusťte MCP s parametrem `--codex-threads`. Párovací token předávejte jen procesu MCP. Podrobnosti jsou v [návodu k párování](CONVERSATIONS.md#codex-thread-binding).
 
 Pro vypnutí odeberte sekci z projektového souboru. Skutečné párování s instalovaným brokerem popisuje [návod k nasazení](NASAZENI.md).

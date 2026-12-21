@@ -11,7 +11,7 @@ public static class McpToolCatalog
         "Open a session, request access, and poll access_status while approval is pending. " +
         "Run the registered process with a grant_id or an approved consent_id and execution_key. " +
         "Reuse an execution key only to retry the same run. Check execution_status, release access and close the session. " +
-        "Omit conversation_id in Codex. The host supplies thread metadata outside tool arguments. Labels do not prove identity. Only request reusable consent when session_open returned verifiedConversation=true. " +
+        "Omit conversation_id with host integration. Codex, Claude Code, VS Code, OpenCode and Copilot SDK adapters supply identity outside tool arguments. Labels do not prove identity. Only request reusable consent when session_open returned verifiedConversation=true. " +
         "The broker supports Windows, macOS and Linux. Process execution requires a launch configuration for the current platform. " +
         "Check credentialStatus and credentialExpiresAt. Do not request missing, disabled or expired credentials. Warn if expiry precedes the planned work. " +
         "Check allowed operations and deliveries in the profile. Pending requests require approval; expired or denied access requires a new request. " +
@@ -35,7 +35,7 @@ public static class McpToolCatalog
         project_example = new { session_id = "ses_...", source = "project", file_name = "settings.json", line = 8, column = 13, char_count = 40, service = "Jira", name = "Read", environment = "Dev" },
         replace_token = new { session_id = "ses_...", resource_id = "access/...", source = "dotenv", env_key = "JIRA_TOKEN", model_exposed = true },
         profile_find = new { service = "jira", environment = "Prod", permissions = new[] { "read:jira-work" } },
-        session_open = new { project = "demo", conversation_id = "display-label" },
+        session_open = new { project = "demo" },
         access_request = new
         {
             session_id = "ses_...", resource_id = "local/demo/env-check",

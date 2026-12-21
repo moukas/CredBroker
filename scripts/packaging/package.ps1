@@ -18,6 +18,12 @@ foreach ($component in @('BrokerHost','ApprovalUi','Cli','Mcp')) {
 }
 & dotnet publish (Join-Path $root 'src/CredentialBroker.ProcessShim/CredentialBroker.ProcessShim.csproj') -c Release -r $Runtime --self-contained true -o (Join-Path $target 'BrokerHost/shim')
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed for the process shim.' }
+$adapters = Join-Path $target 'adapters'
+New-Item -ItemType Directory -Path (Join-Path $adapters 'opencode') -Force | Out-Null
+foreach ($file in 'copilot.mjs','opencode/index.ts','opencode/legacy.ts','opencode/bridge.mjs') {
+    Copy-Item -LiteralPath (Join-Path $root "adapters/$file") -Destination (Join-Path $adapters $file)
+}
+Copy-Item -LiteralPath (Join-Path $root 'docs/HOSTS.md') -Destination $target
 Copy-Item -LiteralPath (Join-Path $root 'scripts/CredBroker') -Destination (Join-Path $target 'CredBroker') -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime') -Destination (Join-Path $target 'runtime') -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'manage.ps1') -Destination (Join-Path ([IO.Path]::GetFullPath($Destination)) 'manage.ps1') -Force

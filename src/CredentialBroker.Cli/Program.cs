@@ -65,11 +65,12 @@ try
             RequireArgs(args, 3);
             if (args[1].Equals("pair", StringComparison.OrdinalIgnoreCase))
             {
-                if (args.Length != 3 && (args.Length != 4 || args[3] != "--codex-threads"))
-                    throw new ArgumentException("Expected client pair <client-id> [--codex-threads].");
+                var host = args.Length == 5 && args[3] == "--host" ? args[4] : null;
+                if (args.Length != 3 && (args.Length != 4 || args[3] != "--codex-threads") && !ThreadHosts.Supported(host))
+                    throw new ArgumentException("Expected client pair <client-id> [--host codex|claude|vscode|opencode|copilot|custom].");
                 Print(await admin.CallAsync<PairClientOutput>(
                     "admin.client.pair",
-                    new PairClientInput(args[2], args.Length == 4)));
+                    new PairClientInput(args[2], args.Length == 4, host)));
             }
             else if (args[1].Equals("bind", StringComparison.OrdinalIgnoreCase))
             {
@@ -185,7 +186,7 @@ cbctl prototype commands:
   approve <request-id> [ttl-seconds]
   deny <request-id> [reason]
   revoke <grant-id>
-  client pair <client-id> [--codex-threads]   Pair a client or dedicated Codex host. Protect the token.
+  client pair <client-id> [--host codex|claude|vscode|opencode|copilot|custom]   Protect the returned token.
   client bind <client-id> <conversation-id>   Dedicated token for one isolated MCP instance.
   client revoke <client-id>
   secret put <secret-reference> [owner-project]

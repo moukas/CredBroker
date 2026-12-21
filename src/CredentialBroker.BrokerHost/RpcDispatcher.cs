@@ -31,6 +31,12 @@ public sealed class RpcDispatcher
 
     public Task<object?> HandlePublicAsync(RpcRequest request, CancellationToken cancellationToken)
     {
+        if (request.Method == "host.thread.open")
+            return Task.FromResult<object?>(_clients.OpenThread(request.PrincipalId, request.ClientToken,
+                Deserialize<HostThreadInput>(request.Payload)));
+        if (request.Method is "claude.prepare" or "claude.consume")
+            return Task.FromResult<object?>(_clients.ClaudeContext(request.PrincipalId, request.ClientToken,
+                Deserialize<ClaudeCall>(request.Payload), request.Method == "claude.prepare"));
         if (request.Method == "codex.thread.open")
             return Task.FromResult<object?>(_clients.OpenCodexThread(request.PrincipalId, request.ClientToken,
                 Deserialize<CodexThreadInput>(request.Payload)));
@@ -168,7 +174,8 @@ public sealed class RpcDispatcher
         if (request.Method == "admin.client.pair")
         {
             var input = Deserialize<PairClientInput>(request.Payload);
-            await _runtime.VerifyOperatorAsync($"{T("Spárovat aplikaci")} · " + (input.CodexThreads ? "Codex --codex-threads · " : "") + input.ClientId, ct);
+            var host = ThreadHosts.Display(input.CodexThreads ? "codex" : input.ThreadHost);
+            await _runtime.VerifyOperatorAsync($"{T("Spárovat aplikaci")} · " + (host == "" ? "" : host + " · ") + input.ClientId, ct);
             return _clients.Pair(request.PrincipalId, input);
         }
         var bind = Deserialize<BindConversationInput>(request.Payload);

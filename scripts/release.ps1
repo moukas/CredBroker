@@ -44,13 +44,13 @@ Push-Location $root
 try {
     $package = Join-Path $stage 'package'
     & ./scripts/packaging/package.ps1 -Destination $package -Version $version -Runtime $Runtime
-    Copy-Item -LiteralPath docs/NASAZENI.md,docs/CREDENTIALS.md,docs/POWERSHELL.md -Destination $package
+    Copy-Item -LiteralPath docs/NASAZENI.md,docs/HOSTS.md,docs/CREDENTIALS.md,docs/POWERSHELL.md -Destination $package
     if ($Verify) { & ./tests/package.ps1 -Package (Join-Path $package $version) }
     $temp = Join-Path $stage "$name.$extension"
     if ($extension -eq 'zip') {
         [IO.Compression.ZipFile]::CreateFromDirectory($package, $temp)
     } else {
-        tar -czf $temp -C $package manage.ps1 NASAZENI.md CREDENTIALS.md POWERSHELL.md $version
+        tar -czf $temp -C $package manage.ps1 NASAZENI.md HOSTS.md CREDENTIALS.md POWERSHELL.md $version
         if ($LASTEXITCODE) { throw "tar failed ($LASTEXITCODE)." }
     }
     $hash = (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash.ToLowerInvariant()

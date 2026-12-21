@@ -3,15 +3,37 @@ using CredentialBroker.Contracts;
 using CredentialBroker.Mcp;
 using CredentialBroker.Transport;
 
-var principal = Environment.GetEnvironmentVariable("CB_CLIENT_ID");
+var hookFile = args is ["--claude-hook", _, _];
+var principal = hookFile ? args[1] : Environment.GetEnvironmentVariable("CB_CLIENT_ID");
 if (string.IsNullOrWhiteSpace(principal))
     principal = "local-mcp";
 
 var home = BrokerPaths.ResolveHome();
-var clientToken = Environment.GetEnvironmentVariable("CB_CLIENT_TOKEN");
+var tokenPath = hookFile ? args[2] : Environment.GetEnvironmentVariable("CB_CLIENT_TOKEN_FILE");
+var clientToken = string.IsNullOrWhiteSpace(tokenPath)
+    ? Environment.GetEnvironmentVariable("CB_CLIENT_TOKEN")
+    : Path.IsPathFullyQualified(tokenPath) && new FileInfo(tokenPath).Length <= 512
+        ? File.ReadAllText(tokenPath).Trim() : throw new InvalidOperationException("Invalid client token file.");
 var endpoint = TransportEndpoints.Public(home);
 var broker = new LocalRpcClient(endpoint, principal, clientToken);
-var codex = args.Contains("--codex-threads", StringComparer.Ordinal) ? new CodexThread(endpoint, principal, broker) : null;
+if (hookFile || args is ["--claude-hook"])
+{
+    try { await HostThreads.PrepareClaudeAsync(broker); }
+    catch
+    {
+        Console.Error.WriteLine("CredBroker could not verify the Claude Code tool call.");
+        Environment.ExitCode = 2;
+    }
+    return;
+}
+var host = args switch
+{
+    [] => null,
+    ["--codex-threads"] => "codex",
+    ["--host", var id] when ThreadHosts.Supported(id) => id,
+    _ => throw new ArgumentException("Expected --host codex|claude|vscode|opencode|copilot|custom.")
+};
+var threads = host == null ? null : new HostThreads(host, endpoint, principal, broker);
 var outputJson = new JsonSerializerOptions(BrokerJson.Options) { WriteIndented = true };
 
 string? line;
@@ -42,7 +64,7 @@ while ((line = await Console.In.ReadLineAsync()) is not null)
             },
             "tools/list" => new { tools = McpToolCatalog.Tools },
             "tools/call" => await HandleToolCallAsync(root,
-                codex == null ? broker : await codex.ForCallAsync(root), outputJson),
+                threads == null ? broker : await threads.ForCallAsync(root), outputJson),
             "ping" => new { },
             _ => throw new McpException(-32601, $"Method '{method}' not found.")
         };

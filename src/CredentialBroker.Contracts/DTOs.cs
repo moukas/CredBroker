@@ -61,7 +61,7 @@ public sealed record PendingRequestView(
 public sealed record ApproveRequestInput(string RequestId, int? TtlSeconds = null, string? Approver = null, bool Reusable = false);
 public sealed record DenyRequestInput(string RequestId, string? Reason = null, string? Approver = null);
 public sealed record RevokeGrantInput(string GrantId, string? Reason = null);
-public sealed record PairClientInput(string ClientId, bool CodexThreads = false);
+public sealed record PairClientInput(string ClientId, bool CodexThreads = false, string? ThreadHost = null);
 public sealed record CodexThreadInput(string ThreadId);
 public sealed record PairClientOutput(string ClientId, string ClientToken, string BoundPeerIdentity);
 public sealed record RevokeClientInput(string ClientId);
@@ -85,7 +85,7 @@ public sealed record ResourceView(
 public sealed record BindConversationInput(string ClientId, string ConversationId);
 public sealed record AccessInventory(SessionRecord[] Sessions, GrantRecord[] Grants, ExecutionSummary[] Executions);
 public sealed record ExecutionSummary(string Id, string GrantId, string ResourceId, ExecutionState State, DateTimeOffset CreatedAt);
-public sealed record ClientView(string ClientId, DateTimeOffset PairedAt, string PeerIdentity, bool CodexThreads = false);
+public sealed record ClientView(string ClientId, DateTimeOffset PairedAt, string PeerIdentity, bool CodexThreads = false, string? ThreadHost = null);
 
 
 public sealed record RegistryDocument(string Revision, string Json);

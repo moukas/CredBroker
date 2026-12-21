@@ -194,7 +194,7 @@ internal static partial class Dashboard
         body.Append("<section class='view' id='clients' hidden><div class='panel' id='paired'>");
         if (clients.Length == 0) body.Append(Empty(T("Žádní klienti"), $"{T("Ve Windows použijte nabídku ikony v oznamovací oblasti. V terminálu spusťte CredentialBroker.Cli client pair")} <id>.", "clients"));
         foreach (var c in clients)
-            body.Append($"<div class='entry'><h3>{H(c.ClientId)}{(c.CodexThreads ? " · Codex" : "")}</h3><code>{H(c.PeerIdentity)}</code><p>{T("Spárován")} {Time(c.PairedAt)}</p>" +
+            body.Append($"<div class='entry'><h3>{H(c.ClientId)}{(c.CodexThreads ? " · Codex" : c.ThreadHost == null ? "" : " · " + ThreadHosts.Display(c.ThreadHost))}</h3><code>{H(c.PeerIdentity)}</code><p>{T("Spárován")} {Time(c.PairedAt)}</p>" +
                 Confirm("unpair", c.ClientId, T("Zrušit párování"), T("Ukončit všechny relace klienta"), csrf) + "</div>");
         body.Append("</div></section>");
         body.Append("<section class='view' id='audit' hidden><div class='panel' id='events'>");

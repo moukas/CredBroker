@@ -29,7 +29,16 @@ function New-E2EStartInfo([string]$Project) {
 }
 function Start-E2EProcess([string]$Project, [string]$ClientToken = '', [string]$Mode = '--test-http', [string]$ClientId = 'e2e-agent') {
     $start = New-E2EStartInfo $Project
-    if ($Mode -eq '--codex-threads') { $start.ArgumentList.Add($Mode) }
+    if ($Mode -in '--codex-threads','--claude-hook') { $start.ArgumentList.Add($Mode) }
+    if ($Mode -eq '--claude-hook') {
+        $start.ArgumentList.Add($ClientId)
+        $start.ArgumentList.Add((Join-Path $homeDir 'claude.token'))
+    }
+    if ($Mode.StartsWith('--host ')) {
+        $start.ArgumentList.Add('--host')
+        $start.ArgumentList.Add($Mode.Substring(7))
+    }
+    $null = $start.Environment.Remove('CB_CLIENT_TOKEN_FILE')
     if ($Project -eq 'CredentialBroker.ApprovalUi') {
         $start.ArgumentList.Add($Mode)
         $start.Environment['CB_TEST_HTTP'] = '1'
@@ -253,6 +262,7 @@ PORT=1234" -Encoding utf8
         csrf = $csrf; id = 'demo/prod/read/token'; owner = 'demo'; value = $fakeSecret; confirm = 'yes'
     }
     Assert-E2E (!$savedPage.Content.Contains($fakeSecret)) 'UI returned the imported token.'
+    & (Join-Path $PSScriptRoot 'host-metadata.ps1')
     $sessionA = Invoke-E2EMcp $mcpA 'session_open' @{ project = 'demo'; conversation_id = 'conversation-a' }
     $sessionB = Invoke-E2EMcp $mcpB 'session_open' @{ project = 'demo'; conversation_id = 'conversation-b' }
     Assert-E2E ($sessionA.verifiedConversation -and $sessionB.verifiedConversation) 'Sessions were not verified.'
