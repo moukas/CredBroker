@@ -76,22 +76,35 @@ No third-party MCP SDK is used in this prototype; the stdio adapter implements o
 
 ## Build
 
-PowerShell:
+Both scripts restore dependencies and build Release by default. Choose a command below. The test options require PowerShell 7 on PATH and an unused broker endpoint for end-to-end tests.
 
 ```powershell
-dotnet restore CredentialBroker.sln
-dotnet build CredentialBroker.sln -c Release
-# or
-.\scripts\build.ps1
+./scripts/build.ps1
+./scripts/build.ps1 -Configuration Debug -Test
+./scripts/build.ps1 -E2E
 ```
 
-Linux/macOS:
+On Linux and macOS use the shell entry point.
 
 ```sh
 ./scripts/build.sh
+./scripts/build.sh --debug --test
+./scripts/build.sh --e2e
 ```
 
-CI is defined in `.github/workflows/ci.yml` and builds/tests on Windows, Ubuntu and macOS.
+The end-to-end option includes smoke tests. [CI](.github/workflows/ci.yml) runs these scripts on Windows, Ubuntu and macOS.
+
+### Build a distributable archive
+
+Run the following command on the target OS with PowerShell 7 and the .NET SDK.
+
+```powershell
+./scripts/release.ps1 -Verify
+```
+
+The script reads the version from `Directory.Build.props` and publishes a self-contained package for the host runtime. Use `-Runtime` to select a [supported target](docs/INSTALL.md). Run Unix packaging on a Unix filesystem. The optional `-Verify` checks installation, update, rollback, end-to-end execution and uninstall on a matching host.
+
+Find the ZIP (Windows) or tar.gz (Unix) and its SHA-256 file in `artifacts/releases`. Existing archives are preserved. Use `-Destination` to choose another output directory for a repeat build.
 
 ## Runtime data directories
 

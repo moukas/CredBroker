@@ -16,12 +16,13 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - run: dotnet restore CredentialBroker.sln
-      - run: dotnet build CredentialBroker.sln -c Release --no-restore
-      - run: dotnet run --project tests/CredentialBroker.SmokeTests -c Release --no-build
-      - name: Exercise paired conversations and approval UI
+      - name: Build and test on Windows
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tests/e2e.ps1
+        run: ./scripts/build.ps1 -E2E
+      - name: Build and test on Unix
+        if: runner.os != 'Windows'
+        run: ./scripts/build.sh --e2e
       - name: Install browser test driver
         if: runner.os == 'Windows'
         run: py -3 -m pip install playwright
@@ -38,7 +39,4 @@ jobs:
       - name: Verify native package installation and rollback
         if: runner.os == 'Linux' || runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $rid = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
-          ./scripts/packaging/package.ps1 -Destination artifacts -Version 0.3.0-ci -Runtime $rid
-          ./tests/package.ps1 -Package ./artifacts/0.3.0-ci
+        run: ./scripts/release.ps1 -Verify

@@ -1,6 +1,6 @@
 # Projektové MCP demo v Codexu pro Windows
 
-Z kořene důvěryhodného projektu spusťte `dotnet build CredentialBroker.sln -c Release`. Do místního souboru `.codex/config.toml` přidejte následující sekci a upravte obě cesty podle instalace Pythonu 3 a projektu.
+Z kořene důvěryhodného projektu spusťte `./scripts/build.ps1`. Demo si při startu zkopíruje sestavené programy do dočasné složky, aby Windows nezamykaly soubory dalšího sestavení. Po novém sestavení znovu spusťte MCP, aby načetl změny. Do místního souboru `.codex/config.toml` přidejte následující sekci a upravte obě cesty podle instalace Pythonu 3 a projektu.
 
 ```toml
 [mcp_servers.credbroker]
