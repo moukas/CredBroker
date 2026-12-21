@@ -21,10 +21,19 @@ public static class McpToolCatalog
         "Pinned PowerShell scripts consume Get-CBToken (SecureString) or Get-CBCredential (PSCredential) according to scriptMode. " +
         "ApprovalMode Auto allows one-shot requests. Reusable requests and pinned scripts require approval. " +
         "Identity requires a separate OS verification. ProdAdmin requires fresh identity verification per use; always set reusable=false. " +
-        "Secrets and vault references are never returned by discovery. MCP cannot approve access or administer the broker.";
+        "Use env_suggest to recommend storing dotenv keys without opening the file in chat. Never print or submit values. " +
+        "If you encounter an embedded token in any project file, recommend rotation and offer credential_propose with source=project. " +
+        "Supply only the base filename, 1-based line and UTF-16 column, and char_count excluding quotes. Never repeat the token. The user picks the local file. " +
+        "Use credential_propose for durable creation or replacement, credential_change_status to poll. Set model_exposed=true if the value appeared in model context. " +
+        "Saved does not grant use or set a remote password. Request process.run separately with the returned resourceId and use the registered script. " +
+        "Secrets and vault references are never returned by discovery. MCP cannot approve its own requests.";
 
     public static object Examples => new
     {
+        credential_propose = new { session_id = "ses_...", source = "generate", service = "Database", name = "App", environment = "Dev", length = 32, policy = "strong" },
+        credential_change_status = new { request_id = "chg_..." },
+        project_example = new { session_id = "ses_...", source = "project", file_name = "settings.json", line = 8, column = 13, char_count = 40, service = "Jira", name = "Read", environment = "Dev" },
+        replace_token = new { session_id = "ses_...", resource_id = "access/...", source = "dotenv", env_key = "JIRA_TOKEN", model_exposed = true },
         profile_find = new { service = "jira", environment = "Prod", permissions = new[] { "read:jira-work" } },
         session_open = new { project = "demo", conversation_id = "display-label" },
         access_request = new
@@ -190,6 +199,44 @@ public static class McpToolCatalog
                 required = new[] { "execution_id" },
                 additionalProperties = false
             }
+        },
+        new
+        {
+            name = "env_suggest",
+            description = "List likely secret variable names only from the operator-configured dotenv file for this client. No paths or values. Suggest importing via credential_propose.",
+            inputSchema = new { type = "object", properties = new { }, additionalProperties = false }
+        },
+        new
+        {
+            name = "credential_propose",
+            description = "Ask the local user to create a credential (service, name, environment) or replace a single typed profile (resource_id only). Generate Password locally or import a literal env_key or a project file selection (always flagged for rotation). Never pass a secret. The user selects a file if not configured and controls the new program.",
+            inputSchema = new
+            {
+                type = "object", additionalProperties = false, required = new[] { "session_id", "source" },
+                properties = new
+                {
+                    session_id = new { type = "string" }, source = new { type = "string", @enum = new[] { "generate", "dotenv", "project" } },
+                    resource_id = new { type = "string" }, service = new { type = "string" }, name = new { type = "string" },
+                    environment = new { type = "string", @enum = Enum.GetNames<CredentialBroker.Contracts.BrokerEnvironment>() },
+                    credential_kind = new { type = "string", @enum = new[] { "Token", "Password", "ApiKey", "ConnectionString" } },
+                    env_key = new { type = "string", description = "Name only, e.g. JIRA_TOKEN" },
+                    file_name = new { type = "string", description = "Project file basename only. No path." },
+                    line = new { type = "integer", minimum = 1 },
+                    column = new { type = "integer", minimum = 1, description = "First character, 1-based UTF-16 column" },
+                    char_count = new { type = "integer", minimum = 1, maximum = 16384, description = "Literal UTF-16 units excluding quotes, one line" },
+                    model_exposed = new { type = "boolean", description = "Set when the existing value was seen by a model." },
+                    length = new { type = "integer", minimum = 16, maximum = 128, @default = 24 },
+                    policy = new { type = "string", @enum = new[] { "standard", "strong" }, @default = "strong" },
+                    purpose = new { type = "string", description = "Public purpose, no secrets" }
+                }
+            }
+        },
+        new
+        {
+            name = "credential_change_status",
+            description = "Poll a proposed change. Pending, Saving, Saved, Denied, Failed or Expired. Saved returns resourceId, never the secret.",
+            inputSchema = new { type = "object", properties = new { request_id = new { type = "string" } },
+                required = new[] { "request_id" }, additionalProperties = false }
         },
         new
         {

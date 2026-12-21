@@ -29,6 +29,25 @@ Profiles describe environment, credential kind, declared permissions, delivery m
 
 The unpaired help response includes a generic `credentialKinds` catalog. Each typed profile exposes its actual `credentialFields` including the target environment variable and optional flag. These fields are supplied by the broker after approval. Omit `secret_bindings` entirely for typed profiles. A null field list indicates legacy delivery. Only the administrative interface can import credentials. See [field mappings](CREDENTIALS.md).
 
+## Proposing a vault change
+
+Use a paired client and an open session. Never send credential values in MCP arguments, names, descriptions or messages. If a token appears in project code, recommend rotation immediately. Offer a proposal with the position only. The operator selects the file locally and checks the position before approval.
+
+Examples of `credential_propose` arguments, one alternative per line
+
+```jsonl
+{"session_id":"ses_...","source":"project","service":"Tickets","name":"Read","environment":"Dev","file_name":"settings.py","line":2,"column":8,"char_count":40}
+{"session_id":"ses_...","source":"generate","service":"Database","name":"Installer","environment":"Staging","length":32,"policy":"strong"}
+{"session_id":"ses_...","source":"dotenv","resource_id":"access/...","env_key":"APP_TOKEN","model_exposed":true}
+```
+
+- `project` takes a basename and a single literal span without surrounding quotes. Count lines and UTF-16 columns from one. The browser extracts the span locally. Project imports always carry a rotation warning.
+- `env_suggest` takes `{}` and returns only likely variable names if the broker operator configured a dotenv source for this client. Otherwise ask the operator to select a file when approving a known key. Set `model_exposed` if a model already saw the value.
+- `generate` creates a durable Password after approval. Length is 16–128, default 24. Both policies require uppercase, lowercase and digits. The default `strong` also requires symbols. `standard` is alphanumeric.
+- Imported values default to Token. New entries also support `credential_kind` Password, ApiKey or ConnectionString. To replace a visible unshared typed profile, use its exact `resource_id` and omit service, name, environment and kind. Replacing a value invalidates existing access. Commands, paths and raw values are outside this API.
+
+Poll `credential_change_status` with `{"request_id":"chg_..."}` from the same principal. Pending proposals expire after at most ten minutes or on session close. Restart discards them. Saving is in progress. Denied, Failed and Expired require a fresh proposal. Saved returns a resourceId. Use normal access and execution tools separately. Output streams are suppressed for credentials written through this flow. Check the execution state and exit code. The temporary `secret_generate` tool remains session-scoped.
+
 ## Session and approval
 
 `session_open` requires `project` and accepts `ttl_seconds` and `conversation_id`. The latter is an untrusted display label. The response includes `verifiedConversation`. A separately bound host conversation is required for reusable consent. An isolated host instance can use a dedicated token created through the admin CLI's `client bind <clientId> <conversationId>` command. A shared client token supports one-shot access only.

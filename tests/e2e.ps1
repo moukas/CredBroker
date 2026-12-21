@@ -46,6 +46,8 @@ function Start-E2EProcess([string]$Project, [string]$ClientToken = '') {
         $start.Environment['CB_KEY_PROTECTOR'] = $Protector
         $start.Environment.Remove('CB_VAULT_PASSPHRASE') | Out-Null
         if ($Protector -eq 'passphrase') { $start.Environment['CB_VAULT_PASSPHRASE'] = $adminToken }
+        $start.Environment['CB_ENV_FILE'] = Join-Path $homeDir '.env'
+        $start.Environment['CB_ENV_CLIENT'] = 'e2e-agent'
         $start.Environment['CB_EDIT_REGISTRY'] = '1'
     } else {
         $start.Environment.Remove('CB_VAULT_PASSPHRASE') | Out-Null
@@ -154,6 +156,8 @@ try {
         }
     )
     $profiles | ConvertTo-Json -Depth 15 | Set-Content (Join-Path $homeDir 'resources.json') -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $homeDir '.env') -Value "APP_PASSWORD='Synthetic!241-test'
+PORT=1234" -Encoding utf8
     $broker = Start-E2EProcess 'CredentialBroker.BrokerHost'
     $ready = $false
     for ($i = 0; $i -lt 50; $i++) {
@@ -226,6 +230,7 @@ try {
     $sessionA = Invoke-E2EMcp $mcpA 'session_open' @{ project = 'demo'; conversation_id = 'conversation-a' }
     $sessionB = Invoke-E2EMcp $mcpB 'session_open' @{ project = 'demo'; conversation_id = 'conversation-b' }
     Assert-E2E ($sessionA.verifiedConversation -and $sessionB.verifiedConversation) 'Sessions were not verified.'
+    & (Join-Path $PSScriptRoot 'proposal-e2e.ps1')
     $requestArgs = @{ session_id = $sessionA.sessionId; resource_id = 'prod/read'; operations = @('process.run','read'); requested_ttl_seconds = 300; delivery = 'ProcessEnv'; reusable = $true }
     $request = Invoke-E2EMcp $mcpA 'access_request' $requestArgs
     if ($IsWindows) { Assert-E2E ($queueSignal.WaitOne(3000)) 'Broker did not signal the tray.' }

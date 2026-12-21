@@ -174,7 +174,8 @@ public sealed record SecretMetadata(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Disabled = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VaultChange[]? History = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpirySource = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Revision = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Revision = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImportOrigin = null);
 
 public sealed record AuditEvent(
     string Id,

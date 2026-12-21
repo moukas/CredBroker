@@ -6,7 +6,7 @@ public sealed partial class BrokerRuntime
 {
     // Add only one new profile. Never rotate or revoke an existing credential on this path.
     public async Task AddProfileAsync(IResourceRegistry next, string id, CredentialPutInput input,
-        Action commit, CancellationToken ct)
+        Action commit, CancellationToken ct, string? origin = null, Action? checkSession = null)
     {
         var encoded = TypedCredentials.Encode(input, out var detected);
         await _editing.WaitAsync(ct);
@@ -21,13 +21,15 @@ public sealed partial class BrokerRuntime
                 throw new BrokerException("stale_registry", "Reload the registry before adding a profile.");
 
             var metadata = CreateMetadata(input.Reference, input.OwnerProject, TypedCredentials.Prefix + input.CredentialKind,
-                UtcNow(), input.TtlSeconds, input.ExpiresAt, detected);
+                UtcNow(), input.TtlSeconds, input.ExpiresAt, detected) with { ImportOrigin = origin };
+            checkSession?.Invoke();
             await _secrets.PutIfAbsentAsync(metadata, encoded, ct);
             try
             {
                 lock (_gate)
                 {
                     ct.ThrowIfCancellationRequested();
+                    checkSession?.Invoke();
                     commit();
                     _resources = next;
                 }

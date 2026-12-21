@@ -141,6 +141,13 @@ static async Task<object> HandleToolCallAsync(
             await broker.CallAsync<ExecutionRecordView>("execution.status",
                 new ExecutionStatusInput(RequiredString(args, "execution_id"))),
 
+        "env_suggest" => args.EnumerateObject().Any()
+            ? throw new McpException(-32602, "No arguments allowed.")
+            : await broker.CallAsync<JsonElement>("env.suggest"),
+        "credential_propose" => await broker.CallAsync<ProposalStatus>("credential.propose", ReadProposal(args)),
+        "credential_change_status" => await broker.CallAsync<ProposalStatus>("credential.change.status",
+            new AccessStatusInput(RequiredString(args, "request_id"))),
+
         "secret_generate" =>
             await broker.CallAsync<SecretGenerateOutput>("secret.generate",
                 new SecretGenerateInput(
@@ -166,6 +173,26 @@ static async Task<object> HandleToolCallAsync(
         content = new[] { new { type = "text", text } },
         isError = false
     };
+}
+
+static CredentialProposal ReadProposal(JsonElement args)
+{
+    foreach (var filter in args.EnumerateObject())
+        if (filter.Name is not ("session_id" or "source" or "resource_id" or "service" or "name" or "environment"
+            or "credential_kind" or "env_key" or "model_exposed" or "length" or "policy" or "purpose" or "file_name" or "line" or "column" or "char_count") ||
+            filter.Name is not ("model_exposed" or "length" or "line" or "column" or "char_count") && (filter.Value.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(filter.Value.GetString())))
+            throw new McpException(-32602, "Unknown or invalid proposal field. Never send a secret, path or command.");
+    var environment = OptionalString(args, "environment");
+    return new(RequiredString(args, "session_id"), RequiredString(args, "source"),
+        OptionalString(args, "resource_id"), OptionalString(args, "service"), OptionalString(args, "name"),
+        environment == null ? null : ParseEnum<BrokerEnvironment>(environment, "environment"),
+        OptionalString(args, "credential_kind"), OptionalString(args, "env_key"), OptionalBool(args, "model_exposed"),
+        args.TryGetProperty("length", out _) ? RequiredInt(args, "length") : 24,
+        OptionalString(args, "policy") ?? "strong", OptionalString(args, "purpose"),
+        args.EnumerateObject().Any(x => x.Name is "file_name" or "line" or "column" or "char_count")
+            ? new ProjectSelection(RequiredString(args, "file_name"), RequiredInt(args, "line"),
+                RequiredInt(args, "column"), RequiredInt(args, "char_count")) : null);
 }
 
 static object FindProfile(List<ResourceView> profiles, JsonElement args)

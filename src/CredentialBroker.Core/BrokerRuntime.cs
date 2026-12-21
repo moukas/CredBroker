@@ -290,7 +290,7 @@ public sealed partial class BrokerRuntime
                         resource.ProcessProfile?.StaticSecretBindings.Keys.Concat(resource.ProcessProfile.AllowedDynamicEnvironmentVariables).ToArray(),
                         DefaultPolicyEngine.EffectiveMode(resource) == ApprovalMode.Identity ? ApprovalMode.Identity : ApprovalMode.Manual);
                 })
-                .ToArray();
+                .Concat(PendingProposalsLocked()).OrderBy(r => r.CreatedAt).ToArray();
         }
     }
 
@@ -358,6 +358,8 @@ public sealed partial class BrokerRuntime
         DenyRequestInput input,
         CancellationToken cancellationToken = default)
     {
+        if (input.RequestId.StartsWith("chg_", StringComparison.Ordinal))
+            return await DenyProposalAsync(input.RequestId, cancellationToken);
         AccessRequestRecord request;
         lock (_gate)
         {
@@ -526,7 +528,8 @@ public sealed partial class BrokerRuntime
         return Changed(metadata, previous == null ? "create" : "replace", now);
     }
 
-    private async Task<SimpleStatusOutput> StoreAsync(SecretPutInput input, string kind, CancellationToken cancellationToken, DateTimeOffset? detected = null)
+    private async Task<SimpleStatusOutput> StoreAsync(SecretPutInput input, string kind, CancellationToken cancellationToken, DateTimeOffset? detected = null,
+        string? origin = null, Action? checkSession = null)
     {
         if (string.IsNullOrWhiteSpace(input.Reference) || input.Reference.Any(char.IsControl))
             throw new BrokerException("invalid_secret_reference", "Invalid secret reference.");
@@ -548,8 +551,12 @@ public sealed partial class BrokerRuntime
             if (_secrets is IManagedSecretStore)
                 await AuthorizeVaultAsync(input.Reference, input.ExpectedRevision, previous, "replace", cancellationToken);
             var metadata = CreateMetadata(input.Reference, input.OwnerProject, kind, UtcNow(), input.TtlSeconds,
-                input.ExpiresAt, detected, previous);
-            StartChange(input.Reference);
+                input.ExpiresAt, detected, previous) with { ImportOrigin = origin };
+            lock (_gate)
+            {
+                checkSession?.Invoke();
+                StartChange(input.Reference);
+            }
             await _secrets.PutAsync(metadata, input.Value, cancellationToken);
         }
         finally { FinishChange(); }
@@ -805,9 +812,11 @@ public sealed partial class BrokerRuntime
 
             var bindings = profile.CredentialReference is { } typedReference
                 ? new Dictionary<string, string> { [""] = typedReference } : profile.StaticSecretBindings;
+            var suppressOutput = false;
             foreach (var staticBinding in bindings)
             {
                 var metadata = await _secrets.GetMetadataAsync(staticBinding.Value, linked.Token);
+                suppressOutput |= metadata?.ImportOrigin != null;
                 TypedCredentials.CheckMetadata(resource, metadata);
                 if (metadata?.ExpiresAt is { } deadline)
                 {
@@ -905,8 +914,8 @@ public sealed partial class BrokerRuntime
                 new ProcessSpec(launch.Executable, launch.WorkingDirectory, args, env),
                 linked.Token);
 
-            var stdout = SecretRedactor.Redact(result.Stdout, secretValues);
-            var stderr = SecretRedactor.Redact(result.Stderr, secretValues);
+            var stdout = suppressOutput ? "" : SecretRedactor.Redact(result.Stdout, secretValues);
+            var stderr = suppressOutput ? "" : SecretRedactor.Redact(result.Stderr, secretValues);
 
             lock (_gate)
             {

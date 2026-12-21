@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 def main(url, action, identifier):
     if not re.fullmatch(r"http://127\.0\.0\.1:\d+", url) or not re.fullmatch(
-        r"(req|consent)_[0-9a-f]{32}", identifier
+        r"(req|consent|chg)_[0-9a-f]{32}", identifier
     ):
         raise ValueError("Invalid fixture")
     with sync_playwright() as playwright:
@@ -25,6 +25,24 @@ def main(url, action, identifier):
         assert response.status == 200 and response.headers["cache-control"] == "no-store"
         assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
         expect(page.get_by_role("heading", level=1)).to_have_text("Žádosti o přístup")
+        if action == "project":
+            page.locator(f'.request[data-id="{identifier}"]').click()
+            form = page.locator(f'form[action="/proposal/{identifier}"]')
+            form.locator("input[type=file]").set_input_files({
+                "name": "settings.py", "mimeType": "text/plain",
+                "buffer": b'# unrelated private data\r\nkey = "Synthetic!241-test"\r\n',
+            })
+            form.locator("[name=confirm]").check()
+            with page.expect_response(url + "/proposal/" + identifier) as saved:
+                form.locator("button").click()
+            assert saved.value.status == 204
+            data = saved.value.request.post_data_buffer
+            assert b"unrelated private data" not in data and b"Synthetic!241-test" in data
+            expect(page.locator("#feedback")).to_contain_text("Údaj uložen")
+            assert not errors, errors
+            browser.close()
+            print("PASS project import sends only the selected literal to the broker")
+            return
         if action == "revoke":
             page.get_by_role("link", name="Konverzace", exact=True).click()
             expect(page.locator("#access")).to_be_visible()

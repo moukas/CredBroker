@@ -231,6 +231,11 @@
       const warning = operation === "delete" ? "Trvale odstranit údaj? Profily zůstanou bez hodnoty." : "Deaktivovat údaj?";
       if (!confirm(row.dataset.title + "\n" + warning + " Zruší se související oprávnění a běžící úlohy všech propojených profilů.")) return;
     }
+    if (path.startsWith("/proposal/") && data.has("executable") &&
+        (!!data.get("executable").trim() === data.has("checkOnly") || data.has("checkOnly") && data.get("arguments").trim())) {
+      notify("Vyberte buď konkrétní program, nebo pouze test předání bez argumentů.",true);
+      return;
+    }
     if (path === "/manage/settings") {
       try { if (!Array.isArray(JSON.parse(data.get("json")))) throw Error(); }
       catch { notify("Zkontrolujte JSON. Registr musí být pole profilů.", true); return; }
@@ -240,9 +245,29 @@
     const controls = all("button",form);
     for (const item of controls) item.disabled = true;
     try {
+      const selection = form.querySelector("[data-project-file]");
+      if (selection) {
+        const {projectFile,line,column,count} = selection.dataset;
+        const file = selection.files[0];
+        if (!file || file.name !== projectFile || file.size > 8388608) {
+          notify("Vyberte uvedený soubor do 8 MiB.", true);
+          return;
+        }
+        let literal;
+        try {
+          const text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer());
+          const row = text.split(/\r\n?|\n/, Number(line))[line-1];
+          literal = row?.slice(column-1, Number(column)-1+Number(count));
+        } catch { /* Invalid file. Do not log its contents. */ }
+        if (!literal || literal.length !== Number(count) || /[\u0000-\u001f\u007f]/.test(literal)) {
+          notify("Pozice nesouhlasí. Zkontrolujte soubor, řádek, sloupec a kódování UTF-8.", true);
+          return;
+        }
+        data.set("projectLiteral", literal);
+      }
       const verifying = form.dataset.identity === "yes";
       if (verifying) notify("Dokončete ověření identity v systémovém okně.");
-      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path.startsWith("/manage/") ? 105000 : 15000)});
+      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path.startsWith("/proposal/") || path.startsWith("/manage/") ? 105000 : 15000)});
       if (!response.ok) {
         if (response.status === 409) await update(true);
         notify(response.status === 403 ? "Platnost stránky skončila. Načtěte ji znovu." :
@@ -260,7 +285,8 @@
       if (path === "/manage/settings") { location.reload(); return; }
       const vaultMessages = {verify:"Služba ověřila token pro čtení účtu. Další oprávnění nebyla testována.", check:"Údaj lze dešifrovat a má očekávaný formát. Přihlášení u služby nebylo ověřeno.",
         delete:"Údaj odstraněn z trezoru. U poskytovatele ho odvolejte zvlášť.", enable:"Údaj aktivován.", disable:"Údaj deaktivován."};
-      const message = path === "/manage/vault" ? vaultMessages[operation] : path.startsWith("/approve/") ? (data.get("reusable") ? "Přístup pro konverzaci povolen." : "Jednorázový přístup povolen.") :
+      const message = path.startsWith("/proposal/") ? "Údaj uložen. Program se nespustil. Použití vyžaduje samostatnou žádost." :
+        path === "/manage/vault" ? vaultMessages[operation] : path.startsWith("/approve/") ? (data.get("reusable") ? "Přístup pro konverzaci povolen." : "Jednorázový přístup povolen.") :
         path.startsWith("/deny/") ? "Žádost zamítnuta." : (path.endsWith("secret") || path.endsWith("credential")) ? "Údaj uložen do trezoru." :
         path.endsWith("unpair") ? "Párování zrušeno." : "Přístup odvolán.";
       form.reset();

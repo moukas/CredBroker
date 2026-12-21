@@ -55,7 +55,8 @@ public sealed record PendingRequestView(
     string? Reason,
     int RequestedTtlSeconds,
     DateTimeOffset CreatedAt, string? ConversationId = null, bool VerifiedConversation = false,
-    bool Reusable = false, string? Endpoint = null, string? ProfileId = null, string? Version = null, string? ScriptMode = null, string? Workload = null, string[]? Permissions = null, string? SessionId = null, DateTimeOffset? Deadline = null, string? CredentialKind = null, string[]? EnvironmentVariables = null, ApprovalMode ApprovalMode = ApprovalMode.Manual);
+    bool Reusable = false, string? Endpoint = null, string? ProfileId = null, string? Version = null, string? ScriptMode = null, string? Workload = null, string[]? Permissions = null, string? SessionId = null, DateTimeOffset? Deadline = null, string? CredentialKind = null, string[]? EnvironmentVariables = null, ApprovalMode ApprovalMode = ApprovalMode.Manual,
+    ProposalView? Proposal = null);
 
 public sealed record ApproveRequestInput(string RequestId, int? TtlSeconds = null, string? Approver = null, bool Reusable = false);
 public sealed record DenyRequestInput(string RequestId, string? Reason = null, string? Approver = null);

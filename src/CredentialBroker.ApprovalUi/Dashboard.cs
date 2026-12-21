@@ -204,6 +204,7 @@ internal static partial class Dashboard
         "access.release" => "Odvolání", "execution.start" => "Start procesu", "execution.complete" => "Konec procesu",
         "vault.verify" => "Ověření u služby", "vault.check" => "Kontrola údaje", "vault.delete" => "Smazání údaje",
         "vault.disable" => "Deaktivace údaje", "vault.enable" => "Aktivace údaje",
+        "credential.create" => "Návrh nového údaje", "credential.replace" => "Návrh výměny",
         "access.create" => "Vytvoření přístupu", "session.open" => "Začátek relace", "session.close" => "Konec relace", "secret.put" => "Zápis do trezoru",
         "client.revoke" => "Zrušení párování", "registry.replace" => "Změna registru", "secret.generate" => "Vytvoření údaje",
         _ => H(name)
@@ -232,6 +233,7 @@ internal static partial class Dashboard
 
     static string Detail(PendingRequestView r, string csrf)
     {
+        if (r.Proposal != null) return ProposalDetail(r, csrf);
         var path = Uri.EscapeDataString(r.RequestId);
         var identity = r.ApprovalMode == ApprovalMode.Identity;
         var conversation = r.Reusable && r.VerifiedConversation && r.Environment != BrokerEnvironment.ProdAdmin;
@@ -276,7 +278,7 @@ internal static partial class Dashboard
     static string Editor(RegistryDocument settings, string csrf)
     {
         var registry = settings.Revision.Length == 0
-            ? "<p>Úpravy jsou vypnuté. Na důvěryhodném počítači je můžete povolit nastavením <code>CB_EDIT_REGISTRY=1</code> při startu brokeru.</p>"
+            ? "<p>Pokročilý editor příkazů a celého registru je vypnutý. Běžné úpravy najdete v <a class='button' href='#vault'>Trezoru</a>. Návrhy z chatu schvalujete v Žádostech. Pro ruční úpravy JSON spusťte broker s <code>CB_EDIT_REGISTRY=1</code>.</p>"
             : $"""
                 <form id="profileEditor" class="stack">
                 <label>Profil<select id="resource"></select></label>

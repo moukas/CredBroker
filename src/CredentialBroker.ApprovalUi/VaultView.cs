@@ -100,7 +100,7 @@ internal static partial class Dashboard
                   <summary class="vaultGrid"><span><b>{H(title)}</b>
                     <small>{(profiles.Length > 1 ? $"Sdíleno · {profiles.Length} profilů" : first == null ? "Bez profilu" : H(first.Endpoint))}</small></span>
                     <span>{(envs.Length == 0 ? "—" : string.Join(" ", envs.Select(Env)))}</span>
-                    <span>{H(kinds.GetValueOrDefault(item.Kind, item.Kind))}</span>
+                    <span>{H(kinds.GetValueOrDefault(item.Kind, item.Kind))}{(item.ImportOrigin == "model" ? "<small class='exposure'>Doporučena výměna</small>" : "")}</span>
                     <span><b class="stateLabel">{states[state]}</b>{deadline}</span>
                   </summary>
                   <div class="vaultBody">
@@ -114,6 +114,12 @@ internal static partial class Dashboard
                     <button class="editVault" data-profile="{H(JsonSerializer.Serialize(p, BrokerJson.Options))}">Upravit přístup</button>
                     {(advanced ? $"<button class='editProfile' data-resource='{H(p.Id)}'>Pokročilá nastavení</button>" : "")}</div>
                     """);
+            if (item.ImportOrigin == "model")
+                body.Append("<p class='exposure'>Hodnota prošla přes AI. Vyměňte ji u poskytovatele a nahraďte ji v trezoru.</p>");
+            else if (item.ImportOrigin == "dotenv")
+                body.Append("<p class='exposure'>Import z .env · Pokud hodnotu viděl model nebo byla v Gitu, vyměňte ji.</p>");
+            else if (item.ImportOrigin == "generated")
+                body.Append("<small>Vygenerováno v brokeru · Nastavení v cílové službě ověřte samostatně.</small>");
             body.Append($"<p>Aktivní přístupy · {active.Length}</p>");
             foreach (var grant in active)
             {

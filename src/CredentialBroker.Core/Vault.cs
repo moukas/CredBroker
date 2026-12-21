@@ -48,7 +48,7 @@ public sealed partial class BrokerRuntime
                         : m.Kind.StartsWith(TypedCredentials.Prefix, StringComparison.Ordinal) ? m.Kind[TypedCredentials.Prefix.Length..] : m.Kind;
                     return new VaultItem(reference, VaultRevision(m, profiles), m?.OwnerProject ?? "local", kind,
                         m?.CreatedAt ?? default, m?.ExpiresAt, m?.ExpirySource, m?.Disabled ?? false,
-                        profiles, m?.History ?? [], m == null);
+                        profiles, m?.History ?? [], m == null, m?.ImportOrigin);
                 }).ToArray();
         }
     }

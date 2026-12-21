@@ -36,8 +36,14 @@ public sealed class RpcDispatcher
             conversation = identity.Conversation;
         }
 
+        var client = request.PrincipalId.Split("|client:").Last().Split("|scope:")[0];
         return request.Method switch
         {
+            "env.suggest" => Task.FromResult<object?>(DotEnvSource.Suggestions(client)),
+            "credential.propose" => Box(_runtime.ProposeAsync(request.PrincipalId,
+                Deserialize<CredentialProposal>(request.Payload), DotEnvSource.Enabled(client), cancellationToken)),
+            "credential.change.status" => Task.FromResult<object?>(_runtime.ChangeStatus(request.PrincipalId,
+                Deserialize<AccessStatusInput>(request.Payload).Id)),
             "health" => Task.FromResult<object?>(new
             {
                 status = "ok",
@@ -110,6 +116,10 @@ public sealed class RpcDispatcher
             "admin.clients.list" => Task.FromResult<object?>(_clients.List()),
             "admin.conversation.bind" => Task.FromResult<object?>(_clients.Bind(request.PrincipalId, Deserialize<BindConversationInput>(request.Payload))),
             "admin.requests.pending" => Task.FromResult<object?>(_runtime.ListPendingRequests()),
+            "admin.proposal.approve" when _settings != null => Box(_runtime.ApproveProposalAsync(
+                Deserialize<ProposalApproval>(request.Payload),
+                (input, origin, guard) => _settings.CreateAsync(_runtime, input, cancellationToken, origin, guard),
+                DotEnvSource.Read, cancellationToken)),
             "admin.request.approve" => Box(_runtime.ApproveAsync(
                 Deserialize<ApproveRequestInput>(request.Payload),
                 cancellationToken)),

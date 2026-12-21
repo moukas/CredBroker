@@ -45,6 +45,8 @@ app.Use(async (context, next) =>
             : ex is RpcCallException { Code: "invalid_discovery" } ? "Použijte nejvýše 16 aliasů do 100 znaků a krátký popis."
             : ex is RpcCallException { Code: "provider_denied" } ? "Služba požadavek odmítla. Zkontrolujte platnost a oprávnění tokenu."
             : ex is RpcCallException { Code: "provider_unavailable" } ? "Služba ověření nepotvrdila. Zkuste to později."
+            : ex is RpcCallException { Code: "invalid_env" or "env_unavailable" } ? "Proměnnou nelze bezpečně načíst. Zkontrolujte soubor a požádejte o nový návrh."
+            : ex is RpcCallException { Code: "invalid_proposal" } ? "Vyberte program nebo pouze test předání. Vyžádejte si nový návrh."
             : ex is RpcCallException { Code: "invalid_access" } ? "Zkontrolujte server, adresu, oprávnění a pravidlo schválení."
             : ex is RpcCallException { Code: "invalid_program" } ? "Zadejte úplnou cestu k místnímu spustitelnému programu."
             : ex is RpcCallException { Code: "invalid_credential" } ? "Zkontrolujte formát a povinná pole přihlašovacího údaje."
@@ -88,6 +90,31 @@ app.MapGet("/live", (CancellationToken ct) => DashboardResult(true, ct));
 
 static IResult Done(HttpRequest request) =>
     request.Headers["X-CB-UI"] == "1" ? Results.NoContent() : Results.Redirect("/");
+
+app.MapPost("/proposal/{requestId}", async (string requestId, HttpRequest request, CancellationToken ct) =>
+{
+    var limit = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+    if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = 96 * 1024;
+    var form = await request.ReadFormAsync(ct);
+    if (!IsValidApprovalPost(request, form["csrf"], csrfToken)) return Results.StatusCode(403);
+    if (form["confirm"] != "yes") return Results.BadRequest("Potvrďte zápis do trezoru.");
+    string? content = form["projectLiteral"].FirstOrDefault();
+    if (form.Files.GetFile("dotenv") is { } file)
+    {
+        if (file.Length is <= 0 or > 65536) return Results.BadRequest("Vyberte soubor .env do 64 KiB.");
+        using var buffer = new MemoryStream();
+        await file.CopyToAsync(buffer, ct);
+        try { content = new UTF8Encoding(false, true).GetString(buffer.GetBuffer(), 0, (int)buffer.Length); }
+        catch (DecoderFallbackException) { return Results.BadRequest("Soubor musí být v UTF-8."); }
+        finally { CryptographicOperations.ZeroMemory(buffer.GetBuffer()); }
+    }
+    var executable = form["executable"].ToString().Trim();
+    var arguments = form["arguments"].ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    await admin.CallAsync<SimpleStatusOutput>("admin.proposal.approve",
+        new ProposalApproval(requestId, executable.Length == 0 ? null : executable, arguments, content, form["checkOnly"] == "yes"),
+        cancellationToken: ct);
+    return Done(request);
+});
 
 app.MapPost("/approve/{requestId}", async (string requestId, HttpRequest request) =>
 {

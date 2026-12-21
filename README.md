@@ -8,6 +8,8 @@ Running `start.cmd` again restarts the source broker and dashboard before buildi
 
 Manage stored credentials, expiry and rotation in the [vault](http://127.0.0.1:17643/#vault). See the [vault guide](docs/CREDENTIALS.md).
 
+A paired agent can [propose a vault change](docs/CREDENTIALS.md#návrhy-z-chatu) when it encounters a hardcoded token in a project, finds a dotenv key, or needs a new password. Approve the write in **Žádosti**. Leave `CB_EDIT_REGISTRY` unset for this workflow. Using the credential is a separate operation.
+
 The source launcher uses the current user's vault and seeds `%LOCALAPPDATA%\CredentialBroker\config\resources.json` once. Set `CB_RESOURCE_CONFIG` to use an existing registry. For a disposable demo use [scripts/run-demo.cmd](scripts/run-demo.cmd).
 
 [Schvalování, Windows Hello a oznámení](docs/APPROVALS.md) · [Typy údajů a předání do procesu](docs/CREDENTIALS.md) · [Nasazení na Windows a Linuxu](docs/NASAZENI.md) · [Rozhraní a UX review](docs/UX-REVIEW.md) · [Výsledky testů](VALIDATION.md)

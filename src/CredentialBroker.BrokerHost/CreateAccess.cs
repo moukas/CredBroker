@@ -12,7 +12,8 @@ public sealed partial class AdminSettings
 {
     static BrokerException InvalidAccess() => new("invalid_access", "Check the profile fields and approval mode.");
 
-    public async Task<SimpleStatusOutput> CreateAsync(BrokerRuntime runtime, CreateAccessInput input, CancellationToken ct)
+    public async Task<SimpleStatusOutput> CreateAsync(BrokerRuntime runtime, CreateAccessInput input, CancellationToken ct,
+        string? origin = null, Action? checkSession = null)
     {
         static bool Valid(string s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max &&
             s == s.Trim() && !s.Any(char.IsControl);
@@ -96,7 +97,7 @@ public sealed partial class AdminSettings
                 if (current.Revision != Current().Revision)
                     throw new BrokerException("stale_registry", "Reload the registry.");
                 File.Replace(stage, path, path + ".previous");
-            }, ct);
+            }, ct, origin, checkSession);
             return new(true, profile.Id);
         }
         finally
