@@ -6,7 +6,7 @@
   const pages = {
     requests: ["Žádosti o přístup", "Zkontrolujte cíl, oprávnění a dobu platnosti."],
     access: ["Přístupy a procesy", "Odvoláním přístupu zastavíte i jeho běžící procesy."],
-    create: ["Přidat přístup", "Propojte server, klienta a přihlašovací údaj ve třech krocích."],
+    create: ["Přidat přístup", "Vyberte službu ze seznamu nebo napište novou. Každý přístup pojmenujte podle jeho účelu."],
     profiles: ["Servery a přístupy", "Oprávnění vycházejí z registru. Skutečný rozsah určuje poskytovatel."],
     clients: ["Spárovaní klienti", "Párování propojuje klienta s účtem v operačním systému."],
     audit: ["Historie událostí", "Posledních 25 událostí brokeru v místním čase."],
@@ -44,6 +44,7 @@
       else link.removeAttribute("aria-current");
     }
     $("#addAccess").hidden = key === "create";
+    if (key === "create") $("#feedback").hidden = true;
     if (key !== "create") $("#wizard").reset();
     $("#metrics").hidden = !["requests","access"].includes(key);
     $("#heading").textContent = pages[key][0];
@@ -255,13 +256,20 @@
   });
   function initWizard() {
     const form = $("#wizard"), field = name => form.elements.namedItem(name);
-    const phases = all(".phase", form), steps = all("#steps li");
-    let step = 0;
-    function server() {
-      const selected = field("existing").selectedOptions[0];
-      $("#newServer").hidden = field("server").readOnly = !!selected.value;
-      field("server").value = selected.value;
-      field("endpoint").value = selected.dataset.endpoint || "";
+    let suggested = "";
+    function service() {
+      const match = all("#services option").find(o => o.value.toLowerCase() === field("server").value.trim().toLowerCase());
+      if (!field("endpoint").value || field("endpoint").value === suggested) {
+        suggested = match?.dataset.endpoint ?? "";
+        field("endpoint").value = suggested;
+      }
+    }
+    function preview() {
+      const service = field("server").value.trim();
+      const label = field("display").value.trim();
+      $("#review").hidden = !service || !label;
+      const env = field("environment").value;
+      $("#chatExample").textContent = "„Použij přístup " + label + " pro " + service + " v prostředí " + env + ".“";
     }
     function policy() {
       const env = field("environment").value, mode = field("approvalMode"), admin = env === "ProdAdmin";
@@ -282,53 +290,20 @@
       const spec = JSON.parse(field("kind").selectedOptions[0].dataset.fields);
       $("#variables").textContent = "Proměnné procesu · " + spec.map(f => f.environmentVariable).join(", ");
     }
-    function display(index, focus = true) {
-      step = index;
-      phases.forEach((phase, i) => {
-        phase.hidden = i !== index;
-        if (i === index) steps[i].setAttribute("aria-current","step");
-        else steps[i].removeAttribute("aria-current");
-      });
-      $("#back").hidden = !index;
-      $("#next").hidden = index === 2;
-      $("button[type=submit]", form).hidden = index !== 2;
-      if (index === 2) {
-        const description = name => field(name).selectedOptions[0].textContent;
-        const program = field("delivery").value === "custom" ? [field("executable").value,field("arguments").value].join(" ") : description("delivery");
-        $("#review").textContent = [field("server").value, field("endpoint").value, field("display").value, description("environment"),
-          field("permissions").value, field("client").value, description("approvalMode"), program].filter(Boolean).join(" · ");
-        mapping();
-      }
-      if (focus) $("h2", phases[index]).focus();
-    }
-    field("existing").onchange = server;
+    field("server").oninput = service;
     field("environment").onchange = field("approvalMode").onchange = policy;
     field("delivery").onchange = delivery;
     field("kind").onchange = mapping;
-    $("#back").onclick = () => display(step - 1);
-    $("#next").onclick = () => {
-      for (const control of all("input,select,textarea", phases[step])) {
-        if (control.required) control.setCustomValidity(control.value.trim() ? "" : "Vyplňte prosím toto pole.");
-        if (!control.reportValidity()) return;
-      }
-      display(step + 1);
-    };
-    form.addEventListener("input", e => e.target.setCustomValidity(""));
-    form.addEventListener("keydown", e => {
-      if (step < 2 && e.key === "Enter" && e.target.tagName === "INPUT") {
-        e.preventDefault();
-        $("#next").click();
-      }
-    });
+    form.addEventListener("input", preview);
     form.addEventListener("reset", () => setTimeout(() => {
-      for (const control of all("input,select,textarea",form)) control.setCustomValidity("");
-      server(); policy(); delivery(); display(0, false);
+      suggested = "";
+      policy(); delivery(); mapping(); preview();
     }, 0));
     if (sessionStorage.getItem("createdAccess")) {
       sessionStorage.removeItem("createdAccess");
       notify("Přístup byl vytvořen a údaj uložen do trezoru.");
     }
-    policy(); delivery(); display(0, false);
+    policy(); delivery(); mapping(); preview();
   }
   function initProfiles() {
     const form = $("#profileEditor");
@@ -419,6 +394,8 @@
       previous = profile.id;
       currentProfile = profile;
       field("display").value = profile.displayName;
+      field("aliases").value = (profile.aliases ?? []).join(", ");
+      field("purpose").value = profile.purpose ?? "";
       field("ttl").value = profile.maxTtlSeconds ?? "";
       field("clients").value = (profile.allowedClients ?? []).join(", ");
       field("scopes").value = (profile.permissions ?? []).join(", ");
@@ -471,6 +448,10 @@
         return;
       }
       profile.displayName = field("display").value.trim();
+      if (list("aliases").length) profile.aliases = list("aliases");
+      else delete profile.aliases;
+      if (field("purpose").value.trim()) profile.purpose = field("purpose").value.trim();
+      else delete profile.purpose;
       profile.allowedClients = list("clients");
       profile.permissions = list("scopes");
       if (field("ttl").value) profile.maxTtlSeconds = Number(field("ttl").value);

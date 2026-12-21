@@ -86,6 +86,12 @@ public sealed record ProcessProfileDefinition
 public sealed record ResourceDefinition
 {
     public required string Id { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Aliases { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Purpose { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CheckOnly { get; init; }
     public string? ServerId { get; init; }
     public string? Endpoint { get; init; }
     public string? ProfileId { get; init; }

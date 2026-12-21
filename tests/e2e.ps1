@@ -145,6 +145,8 @@ try {
         )) {
             @{
                 id = $entry.id; displayName = $entry.id; serverId = 'demo'; endpoint = 'https://example.invalid'
+                aliases = @('issues') + @(if ($entry.id -eq 'sandbox/read') { 'Team tracker' }); purpose = "Test $($entry.operation)"
+                permissions = @('common', $entry.operation)
                 profileId = $entry.id; environment = $entry.environment
                 allowedOperations = @('process.run', $entry.operation); allowedDeliveries = @('ProcessEnv')
                 approvalMode = 'Manual'; processProfile = @{ platforms = $launch; staticSecretBindings = @{ DEMO_TOKEN = "demo/$($entry.id)/token" } }
@@ -175,6 +177,20 @@ try {
     Assert-E2E ($help.tools.name -contains 'process_run') 'MCP help omitted process execution.'
     $inventory = @(Invoke-E2EMcp $mcpA 'profiles_list')
     Assert-E2E ($inventory.Count -eq 3) 'Discovery did not return all demo profiles.'
+    Assert-E2E ($help.tools.name -contains 'profile_find') 'Missing discovery tool.'
+    foreach ($service in @('DEMO', 'ISSUES', 'team TRACKER', 'EXAMPLE.invalid', 'https://example.invalid/')) {
+        $ambiguous = Invoke-E2EMcp $mcpA 'profile_find' @{ service = $service }
+        Assert-E2E ($ambiguous.status -eq 'ambiguous' -and !$ambiguous.resource_id -and $ambiguous.candidates.Count -eq 3) 'Ambiguous service selected a credential.'
+    }
+    $ambiguous = Invoke-E2EMcp $mcpA 'profile_find' @{ service = 'issues'; environment = 'Prod' }
+    Assert-E2E ($ambiguous.status -eq 'ambiguous' -and !$ambiguous.resource_id) 'Multiple production credentials selected.'
+    $resolved = Invoke-E2EMcp $mcpA 'profile_find' @{ service = 'issues'; environment = 'Prod'; permissions = @('common','read'); credential_kind = 'Token' }
+    Assert-E2E ($resolved.status -eq 'unique' -and $resolved.resource_id -eq 'prod/read') 'Production read resolution failed.'
+    foreach ($filter in @(@{service='issues'; permissions=@('read','write')}, @{service='issues'; environment='Dev'}, @{service='issue'}, @{service='example.invalid.other'}, @{service='issues'; credential_kind='ApiKey'}, @{service='issues'; permissions=@('READ')})) {
+        $absent = Invoke-E2EMcp $mcpA 'profile_find' $filter
+        Assert-E2E ($absent.status -eq 'not_found' -and !$absent.resource_id) 'Missing profile filter was relaxed.'
+    }
+    Write-Host 'PASS MCP service, aliases, host, strict filters and ambiguity'
     $saved = @{}
     foreach ($key in @('CB_CLIENT_ID','CB_CLIENT_TOKEN','CB_HOME','CB_RUNTIME_DIR','CB_CLI_PATH')) {
         $saved[$key] = [Environment]::GetEnvironmentVariable($key)
@@ -276,6 +292,10 @@ try {
         Invoke-E2EBrowser 'revoke' $consent
         $created = Invoke-E2EMcp $mcpA 'profiles_list' | Where-Object displayName -eq 'Wizard access'
         Assert-E2E ([bool]$created) 'Wizard profile missing from MCP.'
+        $found = Invoke-E2EMcp $mcpA 'profile_find' @{service='TRACKER'; name='wizard access'; permissions=@('tickets:read')}
+        Assert-E2E ($found.resource_id -eq $created.id -and $found.candidates[0].purpose -eq 'Ticket lookup for project ABC' -and $found.candidates[0].checkOnly -and $found.candidates[0].aliases.Count -eq 2) 'Missing wizard metadata.'
+        Assert-E2ENoSecret ($found | ConvertTo-Json -Depth 10) 'synthetic-wizard-secret' 'MCP search'
+        Assert-E2E ($created.endpoint -eq 'https://tickets.example.invalid') 'Host normalization failed.'
         $accessInput = @{ session_id = $sessionA.sessionId; resource_id = $created.id; operations = @('process.run'); requested_ttl_seconds = 60; delivery = 'ProcessEnv' }
         $testGrant = Invoke-E2EMcp $mcpA 'access_request' $accessInput
         $checkRun = Invoke-E2EMcp $mcpA 'process_run' @{ grant_id = $testGrant.grantId }

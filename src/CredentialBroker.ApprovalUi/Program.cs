@@ -38,7 +38,8 @@ app.Use(async (context, next) =>
         var conflict = ex is RpcCallException { Code: "invalid_state" or "grant_not_found" or "session_not_found"
             or "profile_changed" or "client_not_paired" or "request_not_found" or "credential_expired" };
         context.Response.StatusCode = conflict ? 409 : ex is RpcCallException ? 400 : 503;
-        var message = ex is RpcCallException { Code: "duplicate_access" } ? "Tento název už na serveru v daném prostředí používáte. Vraťte se k názvu přístupu."
+        var message = ex is RpcCallException { Code: "duplicate_access" } ? "Tento název už na serveru v daném prostředí používáte. Zvolte jiný název přístupu."
+            : ex is RpcCallException { Code: "invalid_discovery" } ? "Použijte nejvýše 16 aliasů do 100 znaků a krátký popis."
             : ex is RpcCallException { Code: "invalid_access" } ? "Zkontrolujte server, adresu, oprávnění a pravidlo schválení."
             : ex is RpcCallException { Code: "invalid_program" } ? "Zadejte úplnou cestu k místnímu spustitelnému programu."
             : ex is RpcCallException { Code: "invalid_credential" } ? "Zkontrolujte formát a povinná pole přihlašovacího údaje."
@@ -184,7 +185,9 @@ async Task<IResult> Import(HttpRequest request, bool create, CancellationToken c
             Text("permissions").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             Text("client"), Optional("executable"),
             Text("arguments").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-            kind, fields, ttl);
+            kind, fields, ttl,
+            Text("aliases").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            Optional("purpose"));
         await admin.CallAsync<SimpleStatusOutput>("admin.access.create", input, cancellationToken: ct);
         return Done(request);
     }

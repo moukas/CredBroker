@@ -8,7 +8,8 @@ public sealed record CredentialPutInput(string Reference, string CredentialKind,
 
 public sealed record CreateAccessInput(string Server, string? Endpoint, string DisplayName,
     BrokerEnvironment Environment, ApprovalMode ApprovalMode, string[] Permissions, string ClientId,
-    string? Executable, string[] Arguments, string CredentialKind, Dictionary<string, string> Fields, int? TtlSeconds);
+    string? Executable, string[] Arguments, string CredentialKind, Dictionary<string, string> Fields, int? TtlSeconds,
+    string[]? Aliases = null, string? Purpose = null);
 
 public static class CredentialCatalog
 {

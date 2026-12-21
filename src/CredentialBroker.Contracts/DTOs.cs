@@ -75,7 +75,8 @@ public sealed record ResourceView(
     ApprovalMode ApprovalMode,
     bool ProcessExecutionImplemented,
     string ServerId = "", string Endpoint = "", string ProfileId = "", string CredentialKind = "",
-    string[]? Permissions = null, string? EnvironmentVariable = null, string Version = "", string? ScriptMode = null, int? MaxTtlSeconds = null, CredentialField[]? CredentialFields = null);
+    string[]? Permissions = null, string? EnvironmentVariable = null, string Version = "", string? ScriptMode = null, int? MaxTtlSeconds = null, CredentialField[]? CredentialFields = null,
+    string[]? Aliases = null, string? Purpose = null, bool CheckOnly = false);
 
 public sealed record BindConversationInput(string ClientId, string ConversationId);
 public sealed record AccessInventory(SessionRecord[] Sessions, GrantRecord[] Grants, ExecutionSummary[] Executions);

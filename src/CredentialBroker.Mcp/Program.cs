@@ -88,9 +88,12 @@ static async Task<object> HandleToolCallAsync(
         "broker_help" => new { instructions = McpToolCatalog.Instructions, tools = McpToolCatalog.Tools, examples = McpToolCatalog.Examples, credentialKinds = CredentialCatalog.Kinds },
 
         "servers_list" => (await broker.CallAsync<List<ResourceView>>("resources.list"))
-            .GroupBy(r => r.ServerId)
-            .Select(g => new { serverId = g.Key, endpoint = g.First().Endpoint })
+            .GroupBy(r => new { r.ServerId, r.Endpoint })
+            .Select(g => new { serverId = g.Key.ServerId, endpoint = g.Key.Endpoint,
+                aliases = g.SelectMany(r => r.Aliases ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() })
             .ToArray(),
+
+        "profile_find" => FindProfile(await broker.CallAsync<List<ResourceView>>("resources.list"), args),
 
         "profiles_list" => (await broker.CallAsync<List<ResourceView>>("resources.list"))
             .Where(r => OptionalString(args, "server_id") is not string server || r.ServerId == server)
@@ -162,6 +165,50 @@ static async Task<object> HandleToolCallAsync(
     {
         content = new[] { new { type = "text", text } },
         isError = false
+    };
+}
+
+static object FindProfile(List<ResourceView> profiles, JsonElement args)
+{
+    static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    static bool MatchesEndpoint(ResourceView profile, string query)
+    {
+        if (!Uri.TryCreate(profile.Endpoint, UriKind.Absolute, out var endpoint)) return false;
+        if (Same(endpoint.Host, query) || Same(endpoint.Authority, query)) return true;
+        return Uri.TryCreate(query, UriKind.Absolute, out var url) &&
+            url.UserInfo.Length == 0 && url.Query.Length == 0 && url.Fragment.Length == 0 &&
+            url.Scheme == endpoint.Scheme && Same(url.Authority, endpoint.Authority) &&
+            url.AbsolutePath.TrimEnd('/') == endpoint.AbsolutePath.TrimEnd('/');
+    }
+
+    foreach (var filter in args.EnumerateObject())
+        if (filter.Name is not ("service" or "name" or "environment" or "credential_kind" or "permissions") ||
+            filter.Name != "permissions" && (filter.Value.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(filter.Value.GetString())))
+            throw new McpException(-32602, "Unknown or empty profile filter.");
+    var query = RequiredString(args, "service").Trim();
+    var environment = OptionalString(args, "environment")?.Trim();
+    var label = OptionalString(args, "name")?.Trim();
+    var kind = OptionalString(args, "credential_kind")?.Trim();
+    if (args.TryGetProperty("permissions", out var scopes) && (scopes.ValueKind != JsonValueKind.Array ||
+        scopes.GetArrayLength() == 0 || scopes.EnumerateArray().Any(s => s.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(s.GetString()))))
+        throw new McpException(-32602, "permissions must be a non-empty array of scopes.");
+    var required = OptionalStringArray(args, "permissions") ?? [];
+    // Resolve service aliases across the paired client's visible inventory only. A host or URL
+    // remains scoped to its exact endpoint, even if a service spans multiple deployments.
+    var services = profiles.Where(p => Same(p.ServerId, query) || p.Aliases?.Any(a => Same(a, query)) == true)
+        .Select(p => p.ServerId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    var matches = profiles.Where(p => (services.Contains(p.ServerId) || MatchesEndpoint(p, query)) &&
+        (environment == null || Same(p.Environment.ToString(), environment)) &&
+        (label == null || Same(p.DisplayName, label)) && (kind == null || Same(p.CredentialKind, kind)) &&
+        required.All(scope => p.Permissions?.Contains(scope.Trim(), StringComparer.Ordinal) == true)).ToArray();
+    return new
+    {
+        status = matches.Length switch { 0 => "not_found", 1 => "unique", _ => "ambiguous" },
+        resource_id = matches.Length == 1 ? matches[0].Id : null,
+        candidates = matches.Select(p => new { service = p.ServerId, name = p.DisplayName, p.Endpoint, p.Environment,
+            p.CredentialKind, p.Permissions, p.Purpose, p.Aliases, p.ApprovalMode, p.CheckOnly, p.ProcessExecutionImplemented })
     };
 }
 

@@ -165,8 +165,12 @@ internal static partial class Dashboard
                 body.Append($"""
                     <div class="entry"><div class="line"><h3>{H(p.DisplayName)}</h3>{Env(p.Environment)}</div>
                     <p>{H(p.Endpoint)} · {H(p.CredentialKind)} · {Approval(p.ApprovalMode)}</p>
-                    <code>{H(p.Id)}</code><p>{H(string.Join(", ",p.AllowedOperations.Concat(p.Permissions ?? [])))}</p>
-                    <small>{(p.ProcessExecutionImplemented ? "Proces dostupný" : "Proces není dostupný na této platformě")} {H(p.CredentialFields is { } fields ? string.Join(", ", fields.Select(f => f.EnvironmentVariable)) : p.ScriptMode ?? p.EnvironmentVariable)}</small>
+                    {(string.IsNullOrEmpty(p.Purpose) ? "" : $"<p>{H(p.Purpose)}</p>")}
+                    {(p.Aliases is { Length: > 0 } ? $"<small>Další názvy služby · {H(string.Join(", ", p.Aliases))}</small>" : "")}
+                    {(p.Permissions is { Length: > 0 } ? $"<p>{H(string.Join(", ", p.Permissions))}</p>" : "")}
+                    {(p.CheckOnly ? "<strong>Pouze test předání</strong>" : "")}
+                    <details><summary>Technické údaje</summary><code>{H(p.Id)}</code><p>{H(string.Join(", ",p.AllowedOperations))}</p>
+                    <small>{(p.ProcessExecutionImplemented ? "Proces dostupný" : "Proces není dostupný na této platformě")} {H(p.CredentialFields is { } fields ? string.Join(", ", fields.Select(f => f.EnvironmentVariable)) : p.ScriptMode ?? p.EnvironmentVariable)}</small></details>
                     <button class="editProfile" data-resource="{H(p.Id)}">Upravit profil</button></div>
                     """);
             body.Append("</article>");
@@ -272,6 +276,8 @@ internal static partial class Dashboard
                 <form id="profileEditor" class="stack">
                 <label>Profil<select id="resource"></select></label>
                 <label>Název profilu<input name="display" required maxlength="160"></label>
+                <label>Další názvy služby<input name="aliases" maxlength="1024" placeholder="Názvy oddělené čárkou"></label>
+                <label>K čemu slouží<input name="purpose" maxlength="320"><small>Popis a další názvy uvidí klienti v chatu. Nezadávejte tajné hodnoty.</small></label>
                 <label>Maximální platnost v sekundách<input name="ttl" type="number" min="1" max="86400" placeholder="Podle prostředí"></label>
                 <label>Povolení klienti<input name="clients" placeholder="ID oddělená čárkou"><small>Prázdný seznam povolí všechny spárované klienty.</small></label>
                 <label>Deklarovaná oprávnění<input name="scopes" placeholder="např. repo.read, issues.read"><small>Skutečná oprávnění měňte u poskytovatele tokenu.</small></label>

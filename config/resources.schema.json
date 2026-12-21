@@ -58,6 +58,9 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "displayName": { "type": "string", "minLength": 1 },
+        "aliases": { "type": ["array", "null"], "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
+        "purpose": { "type": ["string", "null"], "maxLength": 320 },
+        "checkOnly": { "type": "boolean" },
         "serverId": { "type": ["string", "null"] },
         "endpoint": { "type": ["string", "null"] },
         "profileId": { "type": ["string", "null"] },

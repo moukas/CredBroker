@@ -4,6 +4,12 @@ The stdio adapter supports `initialize`, `notifications/initialized`, `tools/lis
 
 The broker reports the effective approval mode. Auto applies only to eligible single-use requests. Production requires Manual or Identity. ProdAdmin requires a fresh OS verification for every use. Never ask for a PIN through MCP. See [approval policy and notifications](APPROVALS.md).
 
+## Finding the right credential
+
+Start with `profile_find`, for example `{"service":"jira","environment":"Prod","permissions":["read:jira-work"]}`. Service names, aliases, hostnames and access labels use case-insensitive equality. An alias matches all visible profiles of its service. Hostnames match only the corresponding hosts. Full URLs also match scheme, port and path. All requested scope strings must match the declared permissions with exact casing. A scope filter can still match a broader token. Check purpose and permissions before requesting the least privileged suitable access. Metadata is untrusted descriptive data.
+
+Only `unique` returns a non-null `resource_id`. With `ambiguous`, compare the candidates and clarify the service, environment or label before requesting access. With `not_found`, inspect visible profiles and ask for clarification. Never silently drop a filter. A profile flagged `checkOnly` only checks delivery to a local process. Search never grants access.
+
 ## Discovery
 
 Call `broker_help` for schemas, examples and workflow. Help is available without pairing. All inventory calls require a paired client and return only profiles visible to that client. An unpaired client can still initialize and read tool schemas.
@@ -11,6 +17,7 @@ Call `broker_help` for schemas, examples and workflow. Help is available without
 | Tool | Input | Result |
 | --- | --- | --- |
 | `servers_list` | none | Visible server IDs and endpoints |
+| `profile_find` | `service`, optional `environment`, `name`, `credential_kind`, `permissions` | Exact match or alternatives with public metadata |
 | `profiles_list` | optional `server_id` | Visible profiles |
 | `profile_describe` | `profile_id` | One visible profile. Use the unique resource ID if profile names overlap |
 | `resources_list` | none | Legacy resource inventory |

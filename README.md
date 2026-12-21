@@ -2,7 +2,7 @@
 
 **Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK installed. It builds the solution, starts the broker and opens the dashboard at [127.0.0.1:17643](http://127.0.0.1:17643/). Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
 
-To connect a credential to a paired client, open [＋ Přidat přístup](http://127.0.0.1:17643/#create) and follow the [three-step guide](docs/CREDENTIALS.md).
+To connect a credential to a paired client, open [＋ Přidat přístup](http://127.0.0.1:17643/#create) and follow the [access form guide](docs/CREDENTIALS.md).
 
 The source launcher uses the current user's vault and seeds `%LOCALAPPDATA%\CredentialBroker\config\resources.json` once. Set `CB_RESOURCE_CONFIG` to use an existing registry. For a disposable demo use [scripts/run-demo.cmd](scripts/run-demo.cmd).
 

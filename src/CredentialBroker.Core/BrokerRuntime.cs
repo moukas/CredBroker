@@ -62,7 +62,8 @@ public sealed partial class BrokerRuntime
                 r.ProcessProfile is { } profile && SupportsPlatform(profile), r.ServerId ?? r.Id.Split('/')[0], r.Endpoint ?? "",
                 r.ProfileId ?? r.Id, r.CredentialKind, r.Permissions,
                 DeliveryFields(r)?.First().EnvironmentVariable ?? r.ProcessProfile?.StaticSecretBindings.Keys.FirstOrDefault() ??
-                r.ProcessProfile?.AllowedDynamicEnvironmentVariables.FirstOrDefault(), VersionOf(r), r.ProcessProfile?.ScriptMode, r.MaxTtlSeconds, DeliveryFields(r)))
+                r.ProcessProfile?.AllowedDynamicEnvironmentVariables.FirstOrDefault(), VersionOf(r), r.ProcessProfile?.ScriptMode, r.MaxTtlSeconds, DeliveryFields(r),
+                r.Aliases, r.Purpose, r.CheckOnly))
             .ToArray();
     }
 

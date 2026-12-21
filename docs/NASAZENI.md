@@ -52,7 +52,7 @@ Pro párování spusťte v dalším terminálu z adresáře verze `./Cli/Credent
 
 ## Typované údaje
 
-Nový přístup vytvořte přes **＋ Přidat přístup**. Průvodce propojí údaj, server a klienta. Pro samostatný import použijte **Trezor** a v nastavení profilu přiřaďte typ a odkaz ze stejného záznamu. Při přechodu z jedné hodnoty založte nový odkaz a zkontrolujte názvy cílových proměnných. Postup a limity popisuje [přehled typů](CREDENTIALS.md).
+Nový přístup vytvořte přes **＋ Přidat přístup**. Formulář propojí údaj, server a klienta. Pro samostatný import použijte **Trezor** a v nastavení profilu přiřaďte typ a odkaz ze stejného záznamu. Při přechodu z jedné hodnoty založte nový odkaz a zkontrolujte názvy cílových proměnných. Postup a limity popisuje [přehled typů](CREDENTIALS.md).
 
 Před návratem ke starší aplikaci obnovte také kompatibilní registr bez typovaných vazeb. Starší verze nemusí nové položky registru rozpoznat.
 

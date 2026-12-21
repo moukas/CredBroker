@@ -121,16 +121,21 @@ summary{color:var(--blue);font-size:13px;font-weight:600;margin:14px 0}
  .actions button,.deny button{min-height:44px}.actions{gap:7px}
 }
 
-.wizard{max-width:760px}
-#steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;list-style:none;padding:0;margin:0}
-#steps li{padding:0 0 10px;border-bottom:3px solid var(--line);font-weight:600;color:var(--sub)}
-#steps [aria-current]{color:var(--blue);border-color:currentColor}
-.wizard .phase,.wizard fieldset{margin:0;min-width:0}
-.wizard h2:focus{outline:none}
-.wizard .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.wizard label,.wizard .stack{min-width:0}
-.wizard small{margin-top:5px;font-weight:400}
-#review,#program{border:0;border-radius:10px;background:var(--pale);padding:16px;white-space:pre-line}
-.wizardActions{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:18px;flex-wrap:wrap}
-.wizardActions a{margin-right:auto}
-@media(max-width:740px){header{flex-wrap:wrap}.sync{width:100%}#addAccess{margin-right:auto}.wizard .pair{grid-template-columns:1fr}.wizardActions{gap:6px}.wizardActions>*{padding-inline:9px}#steps{font-size:13px}}
+#wizard{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(295px,1fr);align-items:start;gap:20px;max-width:1190px}
+#wizard .stack{margin:0;gap:14px;min-width:0}
+#wizard label,#wizard fieldset{min-width:0}
+#wizard .pair,#wizard .secretRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+#wizard .secretRow{grid-template-columns:minmax(168px,2fr) minmax(0,3fr)}
+#wizard .credential-fields{border:0;padding:0}
+#wizard .credential-fields legend{display:none}
+#wizard .credential-fields:has(label:nth-of-type(2)){grid-column:1/-1}
+#wizard small{font-weight:400}
+#wizard label+small{margin-top:-9px}
+#review,#program{border:0;border-radius:10px;background:var(--pale);padding:14px}
+#review b{color:var(--blue);font-size:12px}
+#review p{color:var(--ink);margin-top:3px}
+#review+h2{margin-top:6px;border-top:1px solid var(--line);padding-top:18px}
+.wizardActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#wizard .wizardActions button{flex:1}
+@media(max-width:1030px){#wizard{grid-template-columns:1fr}}
+@media(max-width:740px){header{flex-wrap:wrap}.sync{width:100%}#addAccess{margin-right:auto}#wizard .pair,#wizard .secretRow{grid-template-columns:1fr}#wizard article{padding:16px}}

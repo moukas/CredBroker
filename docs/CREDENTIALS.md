@@ -4,11 +4,18 @@
 
 V horní liště vyberte **＋ Přidat přístup**. Pokud ještě nemáte spárovaného klienta, přidejte ho přes nabídku ikony u hodin nebo pomocí CLI a obnovte stránku.
 
-1. Vyberte server nebo zadejte nový název a případně adresu služby. Pojmenujte přístup, vyberte prostředí a uveďte skutečná oprávnění údaje. Popis oprávnění ani adresa serveru neomezují síťový provoz programu. Rozsah nastavte u poskytovatele.
-2. Vyberte jednoho spárovaného klienta a [schvalování](APPROVALS.md). Pro skutečné použití vyberte **Spustit konkrétní program**. Zadejte úplnou cestu k důvěryhodnému programu na tomto počítači a případné pevné argumenty po jednom na řádek. Argumenty jsou uložené v registru, nesmějí obsahovat tajné hodnoty. Program musí umět použít proměnné uvedené níže. Volba **Pouze otestovat předání** vytvoří přístup určený jen ke kontrole přítomnosti proměnných. Nepřihlásí se ke službě.
-3. Zkontrolujte souhrn, zvolte typ a vyplňte hodnoty. Potvrďte **Uložit přístup**. Broker vytvoří vlastní odkaz do trezoru a profil pro aktuální operační systém. Vybraný klient jej najde přes MCP pomocí `profiles_list`. Žádejte o operaci `process.run` s předáním `ProcessEnv`.
+Vyplňte jeden formulář. Příkladem je služba **Jira**, prostředí **Produkce** a název přístupu **Čtení tiketů ABC**. Vyberte službu z nabídky nebo napište novou. Stejná služba může mít více různě pojmenovaných přístupů.
 
-Průvodce funguje i při vypnutém editoru registru. V takovém případě přidání vlastního programu vyžaduje systémové ověření identity. Pokud už registr obsahuje profil vyžadující ověření identity, broker ověří každou změnu. Existující přístup se stejným názvem, serverem a prostředím průvodce nepřepíše.
+- **Host nebo URL** přijímá i samotné jméno jako `firma.example.org`. Bez schématu broker doplní HTTPS.
+- **Další názvy služby** oddělte čárkami, například `atlassian, firemní jira`. Alias stačí zadat u jednoho viditelného přístupu ke službě, vyhledávání jej použije i pro ostatní viditelné přístupy ke stejné službě. **K čemu slouží** upřesní projekt, účet nebo omezení. Do popisu ani názvů nevkládejte tajné hodnoty. Uvidí je klienti s přístupem k profilu.
+- **Oprávnění** uveďte podle poskytovatele, například `read:jira-work, read:user`. Oprávnění i adresa jsou popisné údaje. Rozsah přístupu nastavte u poskytovatele.
+- **Přihlašovací údaj** vyplňte podle typu. Hodnota se neobjeví v náhledu žádosti ani ve výsledcích vyhledávání.
+- Vyberte spárovaného klienta a [schvalování](APPROVALS.md). Pro skutečné použití vyberte **Spustit konkrétní program**. Zadejte úplnou cestu k důvěryhodnému programu a případné pevné argumenty po jednom na řádek. Argumenty jsou uložené v registru, nesmějí obsahovat tajné hodnoty. Program musí umět použít proměnné uvedené níže. Volba **Pouze otestovat předání** slouží k ověření přítomnosti proměnných.
+- Potvrďte **Uložit přístup**. Broker vytvoří odkaz do trezoru a profil pro aktuální operační systém.
+
+V chatu můžete napsat „Použij přístup Čtení tiketů ABC pro firemní Jiru v produkci.“ MCP nástroj [profile_find](MCP-CONTRACT.md) vyhledá přístup podle služby, aliasu či hostu a upřesnění. Při více možnostech vrátí kandidáty bez výběru. K existujícím profilům lze popis a aliasy doplnit přes **Upravit profil** se zapnutým editorem.
+
+Formulář funguje i při vypnutém editoru registru. V takovém případě přidání vlastního programu vyžaduje systémové ověření identity. Pokud už registr obsahuje profil vyžadující ověření identity, broker ověří každou změnu. Existující přístup se stejným názvem, serverem a prostředím formulář nepřepíše.
 
 ## Samostatné uložení a ruční přiřazení
 

@@ -22,12 +22,14 @@ public sealed partial class AdminSettings
             !Enum.IsDefined(input.Environment) || !Enum.IsDefined(input.ApprovalMode) ||
             input.Environment == BrokerEnvironment.Prod && input.ApprovalMode == ApprovalMode.Auto ||
             input.Environment == BrokerEnvironment.ProdAdmin && input.ApprovalMode != ApprovalMode.Identity ||
-            input.TtlSeconds is < 60 or > 2592000 || input.Permissions.Length is 0 or > 20 ||
+            input.TtlSeconds is < 60 or > 2592000 || input.Permissions.Length > 20 ||
             input.Permissions.Any(p => !Valid(p, 100)) || input.Arguments.Length > 32 ||
             input.Arguments.Any(a => !Valid(a, 1024))) throw InvalidAccess();
-        if (input.Endpoint != null && (!Uri.TryCreate(input.Endpoint, UriKind.Absolute, out var uri) ||
+        var endpoint = input.Endpoint;
+        if (endpoint != null && !endpoint.Contains("://")) endpoint = "https://" + endpoint;
+        if (endpoint != null && (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             uri.Host.Length == 0 || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0 ||
-            !Valid(input.Endpoint, 512))) throw InvalidAccess();
+            !Valid(endpoint, 512) || endpoint.Contains('\\') || endpoint.Any(char.IsWhiteSpace))) throw InvalidAccess();
 
         var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
         ProcessLaunchDefinition launch;
@@ -71,7 +73,9 @@ public sealed partial class AdminSettings
             var reference = "vault/" + Guid.NewGuid().ToString("N");
             var profile = new ResourceDefinition
             {
-                Id = "access/" + key, ServerId = server, Endpoint = input.Endpoint, ProfileId = key,
+                Id = "access/" + key, ServerId = server, Endpoint = endpoint, ProfileId = key,
+                Aliases = input.Aliases?.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                Purpose = input.Purpose, CheckOnly = input.Executable == null,
                 DisplayName = input.DisplayName, Environment = input.Environment, ApprovalMode = input.ApprovalMode,
                 CredentialKind = kind.Kind, Permissions = input.Permissions, AllowedClients = [input.ClientId],
                 AllowedDeliveries = [DeliveryMode.ProcessEnv], AllowedOperations = ["process.run"],

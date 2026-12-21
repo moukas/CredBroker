@@ -32,6 +32,10 @@ public sealed class JsonResourceRegistry : IResourceRegistry
         var profiles = new HashSet<(string, BrokerEnvironment, string)>();
         foreach (var r in _resources)
         {
+            if (r.Aliases is { Length: > 16 } || r.Aliases?.Any(a => string.IsNullOrWhiteSpace(a) ||
+                    a.Length > 100 || a.Any(char.IsControl) || a != a.Trim()) == true ||
+                r.Purpose is { Length: > 320 } || r.Purpose?.Any(char.IsControl) == true)
+                throw new BrokerException("invalid_discovery", "Check public aliases and purpose.");
             if (!Enum.IsDefined(r.Environment) || !Enum.IsDefined(r.ApprovalMode))
                 throw new InvalidOperationException("Unknown environment or approval mode.");
             if (string.IsNullOrWhiteSpace(r.Id))

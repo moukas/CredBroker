@@ -4,39 +4,50 @@ internal static partial class Dashboard
 {
     static string Wizard(IEnumerable<ResourceView> profiles, ClientView[] clients, string csrf, bool editing)
     {
-        var servers = profiles.DistinctBy(p => (p.ServerId, p.Endpoint))
-            .OrderBy(p => p.ServerId).Select(p =>
-                $"<option value='{H(p.ServerId)}' data-endpoint='{H(p.Endpoint)}'>{H(p.ServerId)}{(string.IsNullOrEmpty(p.Endpoint) ? "" : " · " + H(p.Endpoint))}</option>");
-        var paired = clients.Select(c => c.ClientId).Distinct().Order().Select(id => $"<option>{H(id)}</option>");
+        var servers = profiles.GroupBy(p => p.ServerId, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                var endpoints = g.Select(p => p.Endpoint).Distinct().ToArray();
+                return $"<option value='{H(g.Key)}' data-endpoint='{H(endpoints.Length == 1 ? endpoints[0] : "")}'></option>";
+            });
+        var ids = clients.Select(c => c.ClientId).Distinct().Order().ToArray();
         return $"""
             <section id="create" class="view" hidden>
-            <article class="panel editor wizard">
-            <ol id="steps"><li aria-current="step">1 · Server</li><li>2 · Použití</li><li>3 · Údaj</li></ol>
-            <form id="wizard" class="stack" autocomplete="off" method="post" enctype="multipart/form-data" action="/manage/create">
+            <form id="wizard" autocomplete="off" method="post" enctype="multipart/form-data" action="/manage/create">
             {Hidden(csrf)}
-            <div class="phase stack">
-              <h2 tabindex="-1">Kam má klient přistupovat?</h2>
-              <label>Server<select name="existing"><option value="">＋ Nový server</option>{string.Concat(servers)}</select></label>
-              <label id="newServer">Název serveru<input name="server" maxlength="100" required placeholder="Např. GitHub Enterprise"></label>
-              <label>Adresa serveru (volitelná)<input name="endpoint" type="url" maxlength="512" placeholder="https://github.example.com">
-                <small>Bez hesla a parametrů. Adresa slouží k identifikaci služby.</small></label>
+            <article class="panel stack">
+              <h2>Jak přístup poznáte v chatu</h2>
               <div class="pair">
-                <label>Název přístupu<input name="display" required maxlength="120" placeholder="Např. Čtení repozitářů"></label>
+                <label>Služba<input list="services" name="server" maxlength="100" required placeholder="Jira"></label>
+                <datalist id="services">{string.Concat(servers)}</datalist>
                 <label>Prostředí<select name="environment"><option value="Dev">Vývoj</option><option>Sandbox</option>
                 <option>Staging</option><option value="Prod">Produkce</option><option value="ProdAdmin">Produkce · správce</option>
                 <option value="LocalTest">Lokální test</option></select></label>
               </div>
-              <label>Oprávnění<input name="permissions" required maxlength="512" placeholder="Např. repo:read, issues:write">
-              <small>Popište skutečná oprávnění údaje oddělená čárkou. Jejich rozsah určuje poskytovatel.</small></label>
-            </div>
-            <div class="phase stack" hidden>
-              <h2 tabindex="-1">Kdo může údaj použít?</h2>
               <div class="pair">
-                <label>Spárovaný klient<select name="client" required>{(clients.Length == 1 ? "" : "<option value=''>Vyberte klienta</option>")}{string.Concat(paired)}</select></label>
-                <label>Schválení<select name="approvalMode"><option value="Manual">Ručně</option>
-                <option value="Identity">S ověřením identity</option><option value="Auto">Automaticky</option></select></label>
+                <label>Název přístupu<input name="display" required maxlength="120" placeholder="Čtení tiketů"></label>
+                <label>Host nebo URL<input name="endpoint" maxlength="512" placeholder="firma.atlassian.net"></label>
               </div>
-              {(clients.Length == 0 ? "<p>Nejdřív spárujte klienta přes ikonu u hodin nebo CLI. Pak obnovte stránku.</p>" : "")}
+              <label>K čemu slouží<input name="purpose" maxlength="320" placeholder="Čtení tiketů projektu ABC, bez změn a komentářů"></label>
+              <div class="pair">
+                <label>Další názvy služby<input name="aliases" maxlength="1024" placeholder="atlassian, firemní jira"></label>
+                <label>Oprávnění (scopes)<input name="permissions" maxlength="512" placeholder="read:jira-work, read:user"></label>
+              </div>
+              <small>Chat tyto údaje uvidí. Vyplňte jen veřejné popisy bez hesel. Názvy a oprávnění oddělte čárkami.</small>
+              <div id="review" hidden><b>Příklad žádosti v chatu</b><p id="chatExample"></p></div>
+              <h2>Přihlašovací údaj</h2>
+              <div class="secretRow">
+                <label>Typ<select name="kind">{KindOptions()}</select></label>
+                {CredentialFields()}
+              </div>
+              <small id="variables"></small>
+            </article>
+            <article class="panel stack">
+              <h2>Použití a schvalování</h2>
+              <label>Klient<select name="client" required>{(ids.Length == 1 ? "" : "<option value=''>Vyberte klienta</option>")}{string.Concat(ids.Select(id => $"<option>{H(id)}</option>"))}</select></label>
+              {(ids.Length == 0 ? "<p>Spárujte klienta přes ikonu u hodin nebo CLI a obnovte stránku.</p>" : "")}
+              <label>Schválení<select name="approvalMode"><option value="Manual">Ručně</option>
+                <option value="Identity">S ověřením identity</option><option value="Auto">Automaticky</option></select></label>
               <small id="policyNote"></small>
               <label>Předání do procesu<select name="delivery" required>
                 <option value="">Vyberte způsob použití</option>
@@ -44,28 +55,17 @@ internal static partial class Dashboard
                 <option value="check">Pouze otestovat předání</option>
               </select></label>
               <fieldset id="program" class="stack" hidden disabled>
-                <label>Úplná cesta k programu<input name="executable" required maxlength="1024" placeholder="{(OperatingSystem.IsWindows() ? @"C:\Tools\report.exe" : "/usr/local/bin/report")}"></label>
-                <label>Pevné argumenty (každý na nový řádek)<textarea rows="3" name="arguments" placeholder="--read-only"></textarea></label>
-                <small>Zvolte důvěryhodný program. Argumenty jsou veřejná konfigurace, nepatří do nich hesla ani tokeny.
-                {(editing ? "" : "Přidání programu vyžaduje ověření identity v systému.")}</small>
+                <label>Cesta k programu<input name="executable" required maxlength="1024" placeholder="{(OperatingSystem.IsWindows() ? @"C:\Tools\report.exe" : "/usr/local/bin/report")}"></label>
+                <label>Argumenty po řádcích<textarea rows="2" name="arguments" placeholder="--read-only"></textarea></label>
+                <small>Pouze důvěryhodné programy. Argumenty nesmí obsahovat tajné hodnoty.
+                {(editing ? "" : "Nový program vyžaduje ověření identity.")}</small>
               </fieldset>
-              <small id="checkNote" hidden>Test pouze zkontroluje přítomnost proměnných v procesu. Ke službě se nepřipojí.</small>
-            </div>
-            <div class="phase stack" hidden>
-              <h2 tabindex="-1">Uložení do trezoru</h2>
-              <div id="review"></div>
-              <label>Typ údaje<select name="kind">{KindOptions()}</select></label>
-              <small id="variables"></small>
-              {CredentialFields()}
-              <details><summary>Omezit platnost údaje</summary><label>Platnost v sekundách<input type="number" name="ttl" min="60" max="2592000" placeholder="Bez omezení ze strany brokeru"></label></details>
-              <label><input type="checkbox" name="confirm" required value="yes">Zkontroloval jsem klienta, program a pravidla přístupu</label>
-            </div>
-            <div class="wizardActions"><a href="#profiles" class="button">Zrušit</a>
-              <button type="button" id="back" hidden>Zpět</button>
-              <button type="button" id="next" class="primary">Pokračovat</button>
-              <button type="submit" class="primary" hidden>Uložit přístup</button>
-            </div>
-            </form></article></section>
+              <small id="checkNote" hidden>Pouze ověří přítomnost hodnot. Nepřipojí se ke službě.</small>
+              <details><summary>Omezit platnost údaje</summary><label>Platnost v sekundách<input type="number" name="ttl" min="60" max="2592000" placeholder="Bez omezení"></label></details>
+              <label><input type="checkbox" name="confirm" required value="yes">Potvrzuji přístup pro zvoleného klienta</label>
+              <div class="wizardActions"><button type="submit" class="primary">Uložit přístup</button><a href="#profiles" class="button">Zrušit</a></div>
+            </article>
+            </form></section>
             """;
     }
 }
