@@ -272,7 +272,21 @@ try {
     $requestArgs.session_id = $sessionB.sessionId
     $other = Invoke-E2EMcp $mcpB 'access_request' $requestArgs
     Assert-E2E ($other.state -eq 'Pending') 'Other conversation inherited consent.'
-    if ($Browser) { Invoke-E2EBrowser 'revoke' $consent }
+    if ($Browser) {
+        Invoke-E2EBrowser 'revoke' $consent
+        $created = Invoke-E2EMcp $mcpA 'profiles_list' | Where-Object displayName -eq 'Wizard access'
+        Assert-E2E ([bool]$created) 'Wizard profile missing from MCP.'
+        $accessInput = @{ session_id = $sessionA.sessionId; resource_id = $created.id; operations = @('process.run'); requested_ttl_seconds = 60; delivery = 'ProcessEnv' }
+        $testGrant = Invoke-E2EMcp $mcpA 'access_request' $accessInput
+        $checkRun = Invoke-E2EMcp $mcpA 'process_run' @{ grant_id = $testGrant.grantId }
+        for ($i = 0; $i -lt 100; $i++) {
+            $result = Invoke-E2EMcp $mcpA 'execution_status' @{ execution_id = $checkRun.executionId }
+            if ($result.state -notin @('Starting', 'Running')) { break }
+            Start-Sleep -Milliseconds 50
+        }
+        Assert-E2E ($result.state -eq 'Completed' -and !$result.stdout) 'Wizard credential handoff failed.'
+        Write-Host 'PASS wizard profile discovery and execution'
+    }
     else {
         $null = Invoke-WebRequest "$uiUrl/manage/revoke" -Method Post -WebSession $uiSession -Headers @{ Origin = $uiUrl } -Body @{ csrf = $csrf; id = $consent; confirm = 'yes' }
     }

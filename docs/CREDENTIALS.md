@@ -1,5 +1,17 @@
 # Typované přihlašovací údaje
 
+## Přidat přístup
+
+V horní liště vyberte **＋ Přidat přístup**. Pokud ještě nemáte spárovaného klienta, přidejte ho přes nabídku ikony u hodin nebo pomocí CLI a obnovte stránku.
+
+1. Vyberte server nebo zadejte nový název a případně adresu služby. Pojmenujte přístup, vyberte prostředí a uveďte skutečná oprávnění údaje. Popis oprávnění ani adresa serveru neomezují síťový provoz programu. Rozsah nastavte u poskytovatele.
+2. Vyberte jednoho spárovaného klienta a [schvalování](APPROVALS.md). Pro skutečné použití vyberte **Spustit konkrétní program**. Zadejte úplnou cestu k důvěryhodnému programu na tomto počítači a případné pevné argumenty po jednom na řádek. Argumenty jsou uložené v registru, nesmějí obsahovat tajné hodnoty. Program musí umět použít proměnné uvedené níže. Volba **Pouze otestovat předání** vytvoří přístup určený jen ke kontrole přítomnosti proměnných. Nepřihlásí se ke službě.
+3. Zkontrolujte souhrn, zvolte typ a vyplňte hodnoty. Potvrďte **Uložit přístup**. Broker vytvoří vlastní odkaz do trezoru a profil pro aktuální operační systém. Vybraný klient jej najde přes MCP pomocí `profiles_list`. Žádejte o operaci `process.run` s předáním `ProcessEnv`.
+
+Průvodce funguje i při vypnutém editoru registru. V takovém případě přidání vlastního programu vyžaduje systémové ověření identity. Pokud už registr obsahuje profil vyžadující ověření identity, broker ověří každou změnu. Existující přístup se stejným názvem, serverem a prostředím průvodce nepřepíše.
+
+## Samostatné uložení a ruční přiřazení
+
 V části **Trezor** zadejte jedinečný odkaz, projekt vlastníka, typ a hodnoty. Pro test a produkci zvolte odlišné odkazy. Platnost lze ponechat prázdnou nebo zadat 60 až 2 592 000 sekund. Všechna pole se ukládají do jednoho šifrovaného záznamu. Výměna nahradí i nepovinná pole a zruší předchozí oprávnění. Původní přístup odvolejte také u poskytovatele.
 
 V části **Nastavení** vyberte profil, zvolte typovaný údaj a přiřaďte stejný typ a odkaz. Zkontrolujte zobrazené proměnné a příkaz, připravte změnu a potvrďte uložení. Editor vyžaduje `CB_EDIT_REGISTRY=1`. Zkontrolujte seznam klientů, prostředí a schvalování. Výběr projektu sám o sobě neověřuje identitu klienta.

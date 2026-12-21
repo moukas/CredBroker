@@ -6,6 +6,10 @@ public sealed record CredentialSpec(string Kind, string Label, CredentialField[]
 public sealed record CredentialPutInput(string Reference, string CredentialKind,
     Dictionary<string, string> Fields, string OwnerProject, int? TtlSeconds = null);
 
+public sealed record CreateAccessInput(string Server, string? Endpoint, string DisplayName,
+    BrokerEnvironment Environment, ApprovalMode ApprovalMode, string[] Permissions, string ClientId,
+    string? Executable, string[] Arguments, string CredentialKind, Dictionary<string, string> Fields, int? TtlSeconds);
+
 public static class CredentialCatalog
 {
     public static IReadOnlyList<CredentialSpec> Kinds { get; } =

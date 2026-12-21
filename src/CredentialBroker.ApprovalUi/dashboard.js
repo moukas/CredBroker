@@ -6,7 +6,8 @@
   const pages = {
     requests: ["Žádosti o přístup", "Zkontrolujte cíl, oprávnění a dobu platnosti."],
     access: ["Přístupy a procesy", "Odvoláním přístupu zastavíte i jeho běžící procesy."],
-    profiles: ["Servery a profily", "Oprávnění vycházejí z registru. Skutečný rozsah určuje poskytovatel."],
+    create: ["Přidat přístup", "Propojte server, klienta a přihlašovací údaj ve třech krocích."],
+    profiles: ["Servery a přístupy", "Oprávnění vycházejí z registru. Skutečný rozsah určuje poskytovatel."],
     clients: ["Spárovaní klienti", "Párování propojuje klienta s účtem v operačním systému."],
     audit: ["Historie událostí", "Posledních 25 událostí brokeru v místním čase."],
     vault: ["Trezor", "Spravujte přihlašovací údaje bez zveřejnění jejich hodnot."],
@@ -42,6 +43,8 @@
       if (link.hash === "#" + key) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    $("#addAccess").hidden = key === "create";
+    if (key !== "create") $("#wizard").reset();
     $("#metrics").hidden = !["requests","access"].includes(key);
     $("#heading").textContent = pages[key][0];
     $("#subtitle").textContent = pages[key][1];
@@ -158,8 +161,7 @@
   }
   $("#refresh").onclick = () => update(true);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
-  function initCredentialForm() {
-    const form = $("#credentialForm");
+  function initCredentialForm(form) {
     if (!form) return;
     const kind = form.elements.kind;
     function selectKind() {
@@ -220,11 +222,18 @@
     try {
       const verifying = form.dataset.identity === "yes";
       if (verifying) notify("Dokončete ověření identity v systémovém okně.");
-      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path === "/manage/settings" ? 105000 : 15000)});
+      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path === "/manage/create" || path === "/manage/settings" ? 105000 : 15000)});
       if (!response.ok) {
         if (response.status === 409) await update(true);
         notify(response.status === 403 ? "Platnost stránky skončila. Načtěte ji znovu." :
           response.status === 400 || response.status === 409 ? await response.text() : "Operaci se nepodařilo ověřit. Zkontrolujte historii.", true);
+        return;
+      }
+      if (path === "/manage/create") {
+        form.reset();
+        history.replaceState(null, "", "#profiles");
+        sessionStorage.setItem("createdAccess", "yes");
+        location.reload();
         return;
       }
       if (path === "/manage/settings") { location.reload(); return; }
@@ -237,13 +246,90 @@
     } catch { notify("Výsledek není potvrzený. Než akci zopakujete, zkontrolujte historii.",true); }
     finally {
       if (path.endsWith("secret")) form.elements.value.value = "";
-      if (path.endsWith("credential")) {
+      if (path.endsWith("credential") || path.endsWith("create")) {
         for (const input of all(".credential-fields input,.credential-fields textarea", form)) input.value = "";
       }
       for (const item of controls) item.disabled = false;
       saving = false;
     }
   });
+  function initWizard() {
+    const form = $("#wizard"), field = name => form.elements.namedItem(name);
+    const phases = all(".phase", form), steps = all("#steps li");
+    let step = 0;
+    function server() {
+      const selected = field("existing").selectedOptions[0];
+      $("#newServer").hidden = field("server").readOnly = !!selected.value;
+      field("server").value = selected.value;
+      field("endpoint").value = selected.dataset.endpoint || "";
+    }
+    function policy() {
+      const env = field("environment").value, mode = field("approvalMode"), admin = env === "ProdAdmin";
+      for (const option of mode.options)
+        option.disabled = admin ? option.value !== "Identity" : env === "Prod" && option.value === "Auto";
+      if (admin) mode.value = "Identity";
+      else if (env === "Prod" && mode.value === "Auto") mode.value = "Manual";
+      $("#policyNote").textContent = admin ? "Každé použití vyžaduje nové ověření identity." :
+        mode.value === "Identity" ? "Při schválení ověříte identitu v systémovém okně." :
+        mode.value === "Auto" ? "Automaticky projde pouze jednorázový přístup." :
+        "Každou novou žádost schválíte ve správě brokeru.";
+    }
+    function delivery() {
+      $("#program").disabled = $("#program").hidden = field("delivery").value !== "custom";
+      $("#checkNote").hidden = field("delivery").value !== "check";
+    }
+    function mapping() {
+      const spec = JSON.parse(field("kind").selectedOptions[0].dataset.fields);
+      $("#variables").textContent = "Proměnné procesu · " + spec.map(f => f.environmentVariable).join(", ");
+    }
+    function display(index, focus = true) {
+      step = index;
+      phases.forEach((phase, i) => {
+        phase.hidden = i !== index;
+        if (i === index) steps[i].setAttribute("aria-current","step");
+        else steps[i].removeAttribute("aria-current");
+      });
+      $("#back").hidden = !index;
+      $("#next").hidden = index === 2;
+      $("button[type=submit]", form).hidden = index !== 2;
+      if (index === 2) {
+        const description = name => field(name).selectedOptions[0].textContent;
+        const program = field("delivery").value === "custom" ? [field("executable").value,field("arguments").value].join(" ") : description("delivery");
+        $("#review").textContent = [field("server").value, field("endpoint").value, field("display").value, description("environment"),
+          field("permissions").value, field("client").value, description("approvalMode"), program].filter(Boolean).join(" · ");
+        mapping();
+      }
+      if (focus) $("h2", phases[index]).focus();
+    }
+    field("existing").onchange = server;
+    field("environment").onchange = field("approvalMode").onchange = policy;
+    field("delivery").onchange = delivery;
+    field("kind").onchange = mapping;
+    $("#back").onclick = () => display(step - 1);
+    $("#next").onclick = () => {
+      for (const control of all("input,select,textarea", phases[step])) {
+        if (control.required) control.setCustomValidity(control.value.trim() ? "" : "Vyplňte prosím toto pole.");
+        if (!control.reportValidity()) return;
+      }
+      display(step + 1);
+    };
+    form.addEventListener("input", e => e.target.setCustomValidity(""));
+    form.addEventListener("keydown", e => {
+      if (step < 2 && e.key === "Enter" && e.target.tagName === "INPUT") {
+        e.preventDefault();
+        $("#next").click();
+      }
+    });
+    form.addEventListener("reset", () => setTimeout(() => {
+      for (const control of all("input,select,textarea",form)) control.setCustomValidity("");
+      server(); policy(); delivery(); display(0, false);
+    }, 0));
+    if (sessionStorage.getItem("createdAccess")) {
+      sessionStorage.removeItem("createdAccess");
+      notify("Přístup byl vytvořen a údaj uložen do trezoru.");
+    }
+    policy(); delivery(); display(0, false);
+  }
   function initProfiles() {
     const form = $("#profileEditor");
     const selector = $("#resource");
@@ -417,7 +503,9 @@
       commit.scrollIntoView({block:"nearest"});
     };
   }
-  initCredentialForm();
+  initCredentialForm($("#credentialForm"));
+  initWizard();
+  initCredentialForm($("#wizard"));
   initProfiles();
   showPage();
   filter();

@@ -7,7 +7,7 @@ using CredentialBroker.Infrastructure;
 
 namespace CredentialBroker.BrokerHost;
 
-public sealed class AdminSettings(string path, string auditPath)
+public sealed partial class AdminSettings(string path, string auditPath)
 {
     private readonly bool _enabled = Environment.GetEnvironmentVariable("CB_EDIT_REGISTRY") == "1";
     private readonly SemaphoreSlim _writer = new(1, 1);
@@ -15,6 +15,11 @@ public sealed class AdminSettings(string path, string auditPath)
     public RegistryDocument Read()
     {
         if (!_enabled) return new("", "");
+        return Current();
+    }
+
+    private RegistryDocument Current()
+    {
         var text = File.ReadAllText(path);
         return new(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))), text);
     }

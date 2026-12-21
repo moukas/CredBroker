@@ -38,7 +38,12 @@ app.Use(async (context, next) =>
         var conflict = ex is RpcCallException { Code: "invalid_state" or "grant_not_found" or "session_not_found"
             or "profile_changed" or "client_not_paired" or "request_not_found" or "credential_expired" };
         context.Response.StatusCode = conflict ? 409 : ex is RpcCallException ? 400 : 503;
-        var message = ex is RpcCallException { Code: "identity_unavailable" } ? "Ověření identity není dostupné. Zkontrolujte nastavení operačního systému."
+        var message = ex is RpcCallException { Code: "duplicate_access" } ? "Tento název už na serveru v daném prostředí používáte. Vraťte se k názvu přístupu."
+            : ex is RpcCallException { Code: "invalid_access" } ? "Zkontrolujte server, adresu, oprávnění a pravidlo schválení."
+            : ex is RpcCallException { Code: "invalid_program" } ? "Zadejte úplnou cestu k místnímu spustitelnému programu."
+            : ex is RpcCallException { Code: "invalid_credential" } ? "Zkontrolujte formát a povinná pole přihlašovacího údaje."
+            : ex is RpcCallException { Code: "stale_registry" } ? "Registr se změnil. Obnovte stránku a zkuste to znovu."
+            : ex is RpcCallException { Code: "identity_unavailable" } ? "Ověření identity není dostupné. Zkontrolujte nastavení operačního systému."
             : ex is RpcCallException { Code: "identity_busy" } ? "Probíhá jiné ověření identity. Po jeho dokončení to zkuste znovu."
             : ex is RpcCallException { Code: "identity_denied" } ? "Identita nebyla ověřena. Přístup nebyl udělen."
             : conflict ? "Požadavek již není aktuální. Zkontrolujte frontu."
@@ -113,7 +118,10 @@ app.MapPost("/deny/{requestId}", async (string requestId, HttpRequest request) =
 app.MapGet("/api/pending", async () =>
     Results.Ok(await admin.CallAsync<List<PendingRequestView>>("admin.requests.pending")));
 
-app.MapPost("/manage/credential", async (HttpRequest request, CancellationToken ct) =>
+app.MapPost("/manage/credential", (HttpRequest request, CancellationToken ct) => Import(request, false, ct));
+app.MapPost("/manage/create", (HttpRequest request, CancellationToken ct) => Import(request, true, ct));
+
+async Task<IResult> Import(HttpRequest request, bool create, CancellationToken ct)
 {
     // Bound multipart uploads before reading the form. Values are never returned to the browser.
     if (request.ContentLength is > 128 * 1024) return Results.BadRequest("Soubor je příliš velký.");
@@ -126,7 +134,7 @@ app.MapPost("/manage/credential", async (HttpRequest request, CancellationToken 
     var spec = CredentialCatalog.Kinds.FirstOrDefault(k => k.Kind == kind);
     var reference = form["id"].ToString().Trim();
     var owner = form["owner"].ToString().Trim();
-    if (spec is null || string.IsNullOrWhiteSpace(reference) || string.IsNullOrWhiteSpace(owner))
+    if (spec is null || !create && (string.IsNullOrWhiteSpace(reference) || string.IsNullOrWhiteSpace(owner)))
         return Results.BadRequest("Vyplňte druh údaje, odkaz a projekt.");
     int? ttl = null;
     var ttlText = form["ttl"].ToString();
@@ -163,10 +171,27 @@ app.MapPost("/manage/credential", async (HttpRequest request, CancellationToken 
             return Results.BadRequest("Vyplňte povinné hodnoty do celkového limitu 24 KiB.");
         if (value.Length > 0) fields.Add(field.Name, value);
     }
+    if (create)
+    {
+        string Text(string name) => form[name].ToString().Trim();
+        string? Optional(string name) => Text(name) is { Length: > 0 } value ? value : null;
+        if (!Enum.TryParse<BrokerEnvironment>(Text("environment"), out var env) ||
+            !Enum.TryParse<ApprovalMode>(Text("approvalMode"), out var mode) ||
+            Text("delivery") is not ("check" or "custom") ||
+            (Text("delivery") == "custom") != (Optional("executable") != null))
+            return Results.BadRequest("Zkontrolujte prostředí, program a způsob schválení.");
+        var input = new CreateAccessInput(Text("server"), Optional("endpoint"), Text("display"), env, mode,
+            Text("permissions").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            Text("client"), Optional("executable"),
+            Text("arguments").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            kind, fields, ttl);
+        await admin.CallAsync<SimpleStatusOutput>("admin.access.create", input, cancellationToken: ct);
+        return Done(request);
+    }
     await admin.CallAsync<SimpleStatusOutput>("admin.credential.put",
         new CredentialPutInput(reference, kind, fields, owner, ttl), cancellationToken: ct);
     return Done(request);
-});
+}
 
 app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
 {

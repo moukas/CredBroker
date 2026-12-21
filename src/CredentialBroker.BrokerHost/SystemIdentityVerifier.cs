@@ -12,7 +12,10 @@ internal sealed class SystemIdentityVerifier : IIdentityVerifier
     public async Task<bool> VerifyAsync(IdentityChallenge challenge, CancellationToken ct)
     {
         var scope = challenge.Reusable ? $"Konverzace {Clean(challenge.ConversationId ?? "")}" : "Jednorázově";
-        var message = challenge.Operations is ["registry.replace"] && challenge.TtlSeconds == 0
+        var message = challenge.Operations is ["access.create"] && challenge.TtlSeconds == 0
+            ? $"CredBroker • Přidat program pro {Clean(challenge.Client)} • {challenge.Environment}\n" +
+              $"{Clean(challenge.Workload ?? "")} • {Clean(challenge.ResourceId)}\n{challenge.RequestId}"
+            : challenge.Operations is ["registry.replace"] && challenge.TtlSeconds == 0
             ? $"CredBroker • Změna registru chráněných profilů • {challenge.RequestId}"
             : $"CredBroker • {challenge.Environment} • {Clean(challenge.ResourceId)}\n" +
             $"{scope}, {challenge.TtlSeconds} s • {Clean(string.Join(", ", challenge.Operations))}\n" +

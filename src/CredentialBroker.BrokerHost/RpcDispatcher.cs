@@ -119,6 +119,7 @@ public sealed class RpcDispatcher
                 request.PrincipalId,
                 Deserialize<PairClientInput>(request.Payload))),
             "admin.client.revoke" => RevokeClientAsync(request.Payload, cancellationToken),
+            "admin.access.create" when _settings != null => CreateAccessAsync(request.Payload, cancellationToken),
             "admin.credential.put" => Box(_runtime.PutCredentialAsync(
                 Deserialize<CredentialPutInput>(request.Payload), cancellationToken)),
             "admin.secret.put" => Box(_runtime.PutSecretAsync(
@@ -126,6 +127,14 @@ public sealed class RpcDispatcher
                 cancellationToken)),
             _ => throw new BrokerException("method_not_found", $"Unknown admin method '{request.Method}'.")
         };
+    }
+
+    private async Task<object?> CreateAccessAsync(JsonElement payload, CancellationToken ct)
+    {
+        var input = Deserialize<CreateAccessInput>(payload);
+        if (!_clients.List().Any(c => c.ClientId == input.ClientId))
+            throw new BrokerException("client_not_paired", "Select a paired client.");
+        return await _settings!.CreateAsync(_runtime, input, ct);
     }
 
     private async Task<object?> RevokeClientAsync(JsonElement payload, CancellationToken cancellationToken)

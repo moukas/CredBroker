@@ -4,7 +4,7 @@ using System.Text.Json;
 using CredentialBroker.Contracts;
 using static CredentialBroker.ApprovalUi.Icons;
 
-internal static class Dashboard
+internal static partial class Dashboard
 {
     static string H(string? text) => WebUtility.HtmlEncode(text ?? "");
     static string Client(string principal) => principal.Split("|client:").Last().Split("|scope:")[0];
@@ -80,14 +80,14 @@ internal static class Dashboard
             Nav("access", "Přístupy", "key");
             Nav("audit", "Historie", "history");
             body.Append("<small>Správa</small>");
-            Nav("profiles", "Servery a profily", "servers");
+            Nav("profiles", "Servery a přístupy", "servers");
             Nav("clients", "Klienti", "clients");
             Nav("vault", "Trezor", "vault");
             Nav("settings", "Nastavení", "settings");
             body.Append($"""
                 </nav><footer>{Icon("shield")}<div>Lokální režim<small>Osobní použití · v0.3</small></div></footer></aside>
                 <main><header><div><h1 id="heading">Žádosti o přístup</h1><p id="subtitle">Zkontrolujte cíl, oprávnění a dobu platnosti.</p></div>
-                <div class="sync"><span id="connection"><i></i> Připojeno</span>
+                <div class="sync"><a class="button primary" href="#create" id="addAccess">＋ Přidat přístup</a><span id="connection"><i></i> Připojeno</span>
                 <button id="refresh" title="Aktualizovat" aria-label="Aktualizovat">{Icon("refresh")}</button></div></header>
                 <div id="feedback" role="status" hidden></div>
                 """);
@@ -171,7 +171,7 @@ internal static class Dashboard
                     """);
             body.Append("</article>");
         }
-        if (snapshot.Profiles.Count == 0) body.Append(Empty("Žádné profily", "Přidejte profil v nastavení registru.", "servers"));
+        if (snapshot.Profiles.Count == 0) body.Append(Empty("Žádné profily", "Použijte tlačítko Přidat přístup.", "servers"));
         body.Append("</div></section>");
         body.Append("<section class='view' id='clients' hidden><div class='panel' id='paired'>");
         if (clients.Length == 0) body.Append(Empty("Žádní klienti", "Ve Windows použijte nabídku ikony v oznamovací oblasti. V terminálu spusťte CredentialBroker.Cli client pair <id>.", "clients"));
@@ -187,7 +187,7 @@ internal static class Dashboard
                 <span>{H(evt.ResourceId ?? "—")}</span><code>{Decision(evt.Decision)}</code></div>
                 """);
         body.Append("</div></section>");
-        if (settings != null) body.Append(Editor(settings, csrf) + "</main></body></html>");
+        if (settings != null) body.Append(Wizard(snapshot.Profiles, clients, csrf, settings.Json.Length > 0) + Editor(settings, csrf) + "</main></body></html>");
         return body.ToString();
     }
 
@@ -195,7 +195,7 @@ internal static class Dashboard
     {
         "access.request" => "Žádost o přístup", "access.approve" => "Schválení", "access.deny" => "Zamítnutí",
         "access.release" => "Odvolání", "execution.start" => "Start procesu", "execution.complete" => "Konec procesu",
-        "session.open" => "Začátek relace", "session.close" => "Konec relace", "secret.put" => "Zápis do trezoru",
+        "access.create" => "Vytvoření přístupu", "session.open" => "Začátek relace", "session.close" => "Konec relace", "secret.put" => "Zápis do trezoru",
         "client.revoke" => "Zrušení párování", "registry.replace" => "Změna registru", "secret.generate" => "Vytvoření údaje",
         _ => H(name)
     };
@@ -302,7 +302,8 @@ internal static class Dashboard
                 <button class="primary">Ověřit a uložit</button></form>
                 """;
         return $"""
-            <section id="vault" class="view" hidden><article class="panel editor"><h2>{Icon("vault")}Přidat nebo nahradit údaj</h2>
+            <section id="vault" class="view" hidden><article class="panel editor"><h2>{Icon("vault")}Samostatný údaj</h2>
+            <p>Chcete údaj rovnou zpřístupnit klientovi? <a class="button" href="#create">＋ Přidat přístup</a></p>
             <p>Uloženou hodnotu nelze znovu zobrazit. Výměna zruší související přístupy a zastaví procesy. Původní token odvolejte také u poskytovatele.</p>
             <form id="credentialForm" class="stack" autocomplete="off" method="post" enctype="multipart/form-data" action="/manage/credential">{Hidden(csrf)}
             <label>Odkaz v trezoru<input name="id" required placeholder="např. demo/prod/read/account"></label>

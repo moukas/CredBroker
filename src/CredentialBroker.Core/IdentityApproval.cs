@@ -17,10 +17,13 @@ public sealed partial class BrokerRuntime
 
     // Called by the administrative editor before committing a new registry revision.
     // Include all edits: adding a second profile could also expose an existing credential.
-    public Task AuthorizeRegistryEditAsync(string revision, CancellationToken ct)
+    public Task AuthorizeRegistryEditAsync(string revision, CancellationToken ct, bool requireIdentity = false, ResourceDefinition? added = null)
     {
-        if (!_resources.List().Any(r => DefaultPolicyEngine.EffectiveMode(r) == ApprovalMode.Identity))
+        if (!requireIdentity && !_resources.List().Any(r => DefaultPolicyEngine.EffectiveMode(r) == ApprovalMode.Identity))
             return Task.CompletedTask;
+        if (added != null)
+            return VerifyIdentityAsync(new IdentityChallenge(revision, added.DisplayName, added.AllowedClients.Single(),
+                ["access.create"], 0, false, null, added.Environment, Workload(added.ProcessProfile)), ct);
         return VerifyIdentityAsync(new IdentityChallenge(revision, "Změna registru chráněných profilů",
             "local-admin", ["registry.replace"], 0, false, null, BrokerEnvironment.ProdAdmin, null), ct);
     }
