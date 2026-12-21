@@ -8,7 +8,7 @@ public sealed partial class BrokerRuntime
     public async Task AddProfileAsync(IResourceRegistry next, string id, CredentialPutInput input,
         Action commit, CancellationToken ct)
     {
-        var encoded = TypedCredentials.Encode(input);
+        var encoded = TypedCredentials.Encode(input, out var detected);
         await _editing.WaitAsync(ct);
         try
         {
@@ -20,9 +20,8 @@ public sealed partial class BrokerRuntime
                     r.ProcessProfile?.References().Contains(input.Reference) == true))
                 throw new BrokerException("stale_registry", "Reload the registry before adding a profile.");
 
-            var now = UtcNow();
-            var metadata = new SecretMetadata(input.Reference, input.OwnerProject, null, now,
-                input.TtlSeconds is int ttl ? now.AddSeconds(ttl) : null, TypedCredentials.Prefix + input.CredentialKind);
+            var metadata = CreateMetadata(input.Reference, input.OwnerProject, TypedCredentials.Prefix + input.CredentialKind,
+                UtcNow(), input.TtlSeconds, input.ExpiresAt, detected);
             await _secrets.PutIfAbsentAsync(metadata, encoded, ct);
             try
             {

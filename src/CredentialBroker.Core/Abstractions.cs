@@ -11,6 +11,12 @@ public interface ISecretStore
     Task DeleteAsync(string reference, CancellationToken cancellationToken = default);
 }
 
+public interface IManagedSecretStore : ISecretStore
+{
+    Task<SecretMetadata[]> ListMetadataAsync(CancellationToken ct);
+    Task UpdateMetadataAsync(SecretMetadata metadata, CancellationToken ct);
+}
+
 public sealed record ProcessSpec(
     string Executable,
     string? WorkingDirectory,

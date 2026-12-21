@@ -4,12 +4,13 @@ public sealed record CredentialField(string Name, string Label, string Environme
     bool Optional = false, bool Multiline = false);
 public sealed record CredentialSpec(string Kind, string Label, CredentialField[] Fields);
 public sealed record CredentialPutInput(string Reference, string CredentialKind,
-    Dictionary<string, string> Fields, string OwnerProject, int? TtlSeconds = null);
+    Dictionary<string, string> Fields, string OwnerProject, int? TtlSeconds = null,
+    string? ExpectedRevision = null, DateTimeOffset? ExpiresAt = null);
 
 public sealed record CreateAccessInput(string Server, string? Endpoint, string DisplayName,
     BrokerEnvironment Environment, ApprovalMode ApprovalMode, string[] Permissions, string ClientId,
     string? Executable, string[] Arguments, string CredentialKind, Dictionary<string, string> Fields, int? TtlSeconds,
-    string[]? Aliases = null, string? Purpose = null);
+    string[]? Aliases = null, string? Purpose = null, DateTimeOffset? ExpiresAt = null);
 
 public static class CredentialCatalog
 {

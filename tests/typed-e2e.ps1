@@ -60,6 +60,7 @@ function New-TypedProfiles {
 function Import-TypedFixture {
     foreach ($kind in $fixtures.Keys) {
         $form = @{ kind = $kind; owner = 'demo'; id = "vault/typed/$kind"; confirm = 'yes'; csrf = $csrf; ttl = '1800' }
+        if ($kind -in @('Pfx','Pem')) { $form.Remove('ttl') }
         foreach ($key in $fixtures[$kind].Keys) { $form["field.$key"] = $fixtures[$kind][$key] }
         if ($kind -eq 'UsernamePassword') {
             Assert-E2EPost '/manage/credential' (Copy-E2EBody $form @{ csrf = 'wrong' }) 403 @{ Origin = $uiUrl }
@@ -82,6 +83,9 @@ function Test-TypedFixture {
     foreach ($kind in $fixtures.Keys) {
         $profile = Invoke-E2EMcp $fresh 'profile_describe' @{ profile_id = "typed/$kind" }
         Assert-E2E ($profile.credentialKind -ceq $kind -and $profile.credentialFields.Count -gt 0) "Invalid discovery for $kind"
+        if ($kind -in @('Pfx','Pem')) {
+            Assert-E2E ([bool]$profile.credentialExpiresAt) "Missing certificate expiration for $kind"
+        }
         Assert-E2ENoSecret ($profile | ConvertTo-Json -Depth 15) 'vault/typed/' 'MCP profile'
         $grant = Invoke-E2EMcp $fresh 'access_request' @{
             session_id = $newSession.sessionId; resource_id = $profile.id; operations = @('process.run')

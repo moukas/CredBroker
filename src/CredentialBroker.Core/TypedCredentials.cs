@@ -24,6 +24,8 @@ public static class TypedCredentials
 
     internal static void CheckMetadata(ResourceDefinition resource, SecretMetadata? metadata)
     {
+        if (metadata?.Disabled == true)
+            throw new BrokerException("credential_disabled", "Credential disabled.");
         if (resource.ProcessProfile?.CredentialReference != null)
         {
             if (metadata == null) throw new BrokerException("secret_not_found", "Import the profile credential before requesting access.");
@@ -46,8 +48,30 @@ public static class TypedCredentials
             algorithm.ImportFromPem(pem);
     }
 
-    internal static string Encode(CredentialPutInput input)
+    // Unverified exp is only a local upper bound, never proof of identity or token validity.
+    private static DateTimeOffset? JwtExpiry(string token)
     {
+        if (token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) token = token[7..];
+        var parts = token.Split('.');
+        if (parts.Length != 3) return null;
+        try
+        {
+            using var header = JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(parts[0]));
+            if (header.RootElement.ValueKind != JsonValueKind.Object || !header.RootElement.TryGetProperty("alg", out _)) return null;
+            using var claims = JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(parts[1]));
+            if (claims.RootElement.ValueKind == JsonValueKind.Object && claims.RootElement.TryGetProperty("exp", out var exp) &&
+                exp.ValueKind == JsonValueKind.Number && exp.TryGetInt64(out var seconds))
+                return DateTimeOffset.FromUnixTimeSeconds(seconds);
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException) { }
+        return null;
+    }
+
+    internal static string Encode(CredentialPutInput input) => Encode(input, out _);
+
+    internal static string Encode(CredentialPutInput input, out DateTimeOffset? expires)
+    {
+        expires = null;
         var spec = CredentialCatalog.Find(input.CredentialKind) ?? throw Invalid();
         var fields = input.Fields;
         if (fields == null || input.TtlSeconds is < 60 or > 2592000 ||
@@ -61,6 +85,10 @@ public static class TypedCredentials
         {
             switch (spec.Kind)
             {
+                case "Token":
+                case "OAuthTokens":
+                    expires = JwtExpiry(fields[spec.Kind == "Token" ? "token" : "accessToken"]);
+                    break;
                 case "ServiceAccountJson":
                     using (var json = JsonDocument.Parse(fields["json"], new JsonDocumentOptions { AllowDuplicateProperties = false }))
                         if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.EnumerateObject().Any())
@@ -72,6 +100,7 @@ public static class TypedCredentials
                     {
                         using var cert = X509CertificateLoader.LoadPkcs12(bytes, fields.GetValueOrDefault("password"),
                             X509KeyStorageFlags.EphemeralKeySet);
+                        expires = cert.NotAfter.ToUniversalTime();
                     }
                     finally { CryptographicOperations.ZeroMemory(bytes); }
                     break;
@@ -82,7 +111,8 @@ public static class TypedCredentials
                     if (key == null && password != null) throw Invalid();
                     using (var cert = key == null ? X509Certificate2.CreateFromPem(pem)
                         : password == null ? X509Certificate2.CreateFromPem(pem, key)
-                        : X509Certificate2.CreateFromEncryptedPem(pem, key, password)) { }
+                        : X509Certificate2.CreateFromEncryptedPem(pem, key, password))
+                        expires = cert.NotAfter.ToUniversalTime();
                     break;
                 case "SshPrivateKey":
                     var text = fields["privateKey"].AsSpan().Trim();

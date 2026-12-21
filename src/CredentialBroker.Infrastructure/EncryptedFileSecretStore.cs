@@ -6,7 +6,7 @@ using CredentialBroker.Core;
 
 namespace CredentialBroker.Infrastructure;
 
-public sealed class EncryptedFileSecretStore : ISecretStore
+public sealed class EncryptedFileSecretStore : IManagedSecretStore
 {
     private readonly string _vaultPath;
     private readonly string _masterKeyPath;
@@ -28,82 +28,73 @@ public sealed class EncryptedFileSecretStore : ISecretStore
         _keyProtector = keyProtector;
     }
 
-    public async Task PutAsync(SecretMetadata metadata, string plaintext, CancellationToken cancellationToken = default)
+    public Task PutAsync(SecretMetadata metadata, string plaintext, CancellationToken cancellationToken = default) =>
+        WriteAsync(metadata, plaintext, false, cancellationToken);
+
+    public Task PutIfAbsentAsync(SecretMetadata metadata, string plaintext, CancellationToken cancellationToken = default) =>
+        WriteAsync(metadata, plaintext, true, cancellationToken);
+
+    private async Task WriteAsync(SecretMetadata metadata, string plaintext, bool createOnly, CancellationToken ct)
     {
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(ct);
         try
         {
-            var records = await LoadRecordsAsync(cancellationToken);
-            var key = await GetMasterKeyAsync(cancellationToken);
-
-            var nonce = RandomNumberGenerator.GetBytes(12);
-            var plaintextBytes = Encoding.UTF8.GetBytes(plaintext);
-            var ciphertext = new byte[plaintextBytes.Length];
-            var tag = new byte[16];
-            var aad = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(metadata, _json));
-
-            try
-            {
-                using var aes = new AesGcm(key, tagSizeInBytes: 16);
-                aes.Encrypt(nonce, plaintextBytes, ciphertext, tag, aad);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(plaintextBytes);
-            }
-
-            records[metadata.Reference] = new VaultRecord(
-                metadata,
-                Convert.ToBase64String(nonce),
-                Convert.ToBase64String(ciphertext),
-                Convert.ToBase64String(tag));
-
-            await SaveRecordsAsync(records, cancellationToken);
+            var records = await LoadRecordsAsync(ct);
+            if (createOnly && records.ContainsKey(metadata.Reference))
+                throw new BrokerException("secret_exists", "Secret already exists.");
+            var key = await GetMasterKeyAsync(ct);
+            var bytes = Encoding.UTF8.GetBytes(plaintext);
+            try { records[metadata.Reference] = Protect(metadata, bytes, key); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
+            await SaveRecordsAsync(records, ct);
         }
-        finally
-        {
-            _gate.Release();
-        }
+        finally { _gate.Release(); }
     }
 
-    public async Task PutIfAbsentAsync(SecretMetadata metadata, string plaintext, CancellationToken cancellationToken = default)
+    private VaultRecord Protect(SecretMetadata metadata, byte[] bytes, byte[] key)
     {
-        await _gate.WaitAsync(cancellationToken);
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var ciphertext = new byte[bytes.Length];
+        var tag = new byte[16];
+        using var aes = new AesGcm(key, tag.Length);
+        aes.Encrypt(nonce, bytes, ciphertext, tag, JsonSerializer.SerializeToUtf8Bytes(metadata, _json));
+        return new(metadata, Convert.ToBase64String(nonce), Convert.ToBase64String(ciphertext), Convert.ToBase64String(tag));
+    }
+
+    private byte[] Unprotect(VaultRecord record, byte[] key)
+    {
+        var ciphertext = Convert.FromBase64String(record.Ciphertext);
+        var tag = Convert.FromBase64String(record.Tag);
+        var bytes = new byte[ciphertext.Length];
+        using var aes = new AesGcm(key, tag.Length);
+        aes.Decrypt(Convert.FromBase64String(record.Nonce), ciphertext, tag, bytes,
+            JsonSerializer.SerializeToUtf8Bytes(record.Metadata, _json));
+        return bytes;
+    }
+
+    public async Task<SecretMetadata[]> ListMetadataAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try { return (await LoadRecordsAsync(ct)).Values.Select(v => v.Metadata).ToArray(); }
+        finally { _gate.Release(); }
+    }
+
+    // Metadata is authenticated along with the secret. Re-seal it without producing a plaintext string.
+    public async Task UpdateMetadataAsync(SecretMetadata metadata, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
         try
         {
-            var records = await LoadRecordsAsync(cancellationToken);
-            if (records.ContainsKey(metadata.Reference))
-                throw new BrokerException("secret_exists", $"Secret reference '{metadata.Reference}' already exists.");
-
-            var key = await GetMasterKeyAsync(cancellationToken);
-            var nonce = RandomNumberGenerator.GetBytes(12);
-            var plaintextBytes = Encoding.UTF8.GetBytes(plaintext);
-            var ciphertext = new byte[plaintextBytes.Length];
-            var tag = new byte[16];
-            var aad = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(metadata, _json));
-
-            try
-            {
-                using var aes = new AesGcm(key, tagSizeInBytes: 16);
-                aes.Encrypt(nonce, plaintextBytes, ciphertext, tag, aad);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(plaintextBytes);
-            }
-
-            records.Add(metadata.Reference, new VaultRecord(
-                metadata,
-                Convert.ToBase64String(nonce),
-                Convert.ToBase64String(ciphertext),
-                Convert.ToBase64String(tag)));
-
-            await SaveRecordsAsync(records, cancellationToken);
+            var records = await LoadRecordsAsync(ct);
+            if (!records.TryGetValue(metadata.Reference, out var current))
+                throw new BrokerException("secret_not_found", "Missing credential.");
+            var key = await GetMasterKeyAsync(ct);
+            var bytes = Unprotect(current, key);
+            try { records[metadata.Reference] = Protect(metadata, bytes, key); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
+            await SaveRecordsAsync(records, ct);
         }
-        finally
-        {
-            _gate.Release();
-        }
+        finally { _gate.Release(); }
     }
 
     public async Task<string> ResolveAsync(string reference, CancellationToken cancellationToken = default)
@@ -118,16 +109,8 @@ public sealed class EncryptedFileSecretStore : ISecretStore
             if (record.Metadata.ExpiresAt is { } expires && expires <= DateTimeOffset.UtcNow)
                 throw new BrokerException("secret_expired", $"Secret '{reference}' has expired in the broker.");
 
-            var key = await GetMasterKeyAsync(cancellationToken);
-            var nonce = Convert.FromBase64String(record.Nonce);
-            var ciphertext = Convert.FromBase64String(record.Ciphertext);
-            var tag = Convert.FromBase64String(record.Tag);
-            var plaintext = new byte[ciphertext.Length];
-            var aad = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(record.Metadata, _json));
-
-            using var aes = new AesGcm(key, tagSizeInBytes: 16);
-            aes.Decrypt(nonce, ciphertext, tag, plaintext, aad);
-
+            if (record.Metadata.Disabled) throw new BrokerException("credential_disabled", "Credential disabled.");
+            var plaintext = Unprotect(record, await GetMasterKeyAsync(cancellationToken));
             try
             {
                 return Encoding.UTF8.GetString(plaintext);

@@ -502,51 +502,57 @@ public sealed partial class BrokerRuntime
     public Task<SimpleStatusOutput> PutSecretAsync(SecretPutInput input, CancellationToken cancellationToken = default) =>
         StoreAsync(input, "imported", cancellationToken);
 
-    public Task<SimpleStatusOutput> PutCredentialAsync(CredentialPutInput input, CancellationToken cancellationToken = default) =>
-        StoreAsync(new SecretPutInput(input.Reference, TypedCredentials.Encode(input), input.OwnerProject, input.TtlSeconds),
-            TypedCredentials.Prefix + input.CredentialKind, cancellationToken);
-
-    private async Task<SimpleStatusOutput> StoreAsync(SecretPutInput input, string kind, CancellationToken cancellationToken)
+    public Task<SimpleStatusOutput> PutCredentialAsync(CredentialPutInput input, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(input.Reference) || input.Reference.Contains('\n') || input.Reference.Contains('\r'))
+        var value = TypedCredentials.Encode(input, out var detected);
+        return StoreAsync(new SecretPutInput(input.Reference, value, input.OwnerProject, input.TtlSeconds,
+            input.ExpectedRevision, input.ExpiresAt), TypedCredentials.Prefix + input.CredentialKind, cancellationToken, detected);
+    }
+
+    private static SecretMetadata CreateMetadata(string reference, string owner, string kind, DateTimeOffset now,
+        int? ttl, DateTimeOffset? manual, DateTimeOffset? detected, SecretMetadata? previous = null)
+    {
+        if (manual <= now) throw new BrokerException("invalid_expiry", "Choose a future expiration.");
+        DateTimeOffset? expires = ttl is > 0 ? now.AddSeconds(Math.Clamp(ttl.Value, 60, 30 * 24 * 3600)) : null;
+        if (manual != null && (expires == null || manual < expires)) expires = manual;
+        string? source = expires != null ? "manual" : null;
+        if (detected != null && (expires == null || detected <= expires))
+        {
+            expires = detected;
+            source = kind is "credential:Pfx" or "credential:Pem" ? "certificate" : "jwt";
+        }
+        var metadata = new SecretMetadata(reference, owner, null, now, expires, kind, Disabled: previous?.Disabled ?? false,
+            History: previous?.History, ExpirySource: source);
+        return Changed(metadata, previous == null ? "create" : "replace", now);
+    }
+
+    private async Task<SimpleStatusOutput> StoreAsync(SecretPutInput input, string kind, CancellationToken cancellationToken, DateTimeOffset? detected = null)
+    {
+        if (string.IsNullOrWhiteSpace(input.Reference) || input.Reference.Any(char.IsControl))
             throw new BrokerException("invalid_secret_reference", "Invalid secret reference.");
-
         ValidateSegment(input.OwnerProject, "owner_project");
-
-        var now = UtcNow();
-        DateTimeOffset? expires = input.TtlSeconds is > 0
-            ? now.AddSeconds(Math.Clamp(input.TtlSeconds.Value, 60, 30 * 24 * 3600))
-            : null;
-
         if (input.Reference.StartsWith("local/", StringComparison.OrdinalIgnoreCase))
             throw new BrokerException("reserved_reference", "The local namespace is reserved for generated credentials.");
         await _editing.WaitAsync(cancellationToken);
         try
         {
-            lock (_gate)
+            var previous = _secrets is IManagedSecretStore ? await _secrets.GetMetadataAsync(input.Reference, cancellationToken) : null;
+            if (input.ExpectedRevision != null && previous != null &&
+                (previous.Kind != kind || previous.OwnerProject != input.OwnerProject)) throw TypedCredentials.Mismatch();
+            foreach (var resource in _resources.List().Where(r => Uses(r, input.Reference)))
             {
-                foreach (var resource in _resources.List().Where(r => r.ProcessProfile?.References().Contains(input.Reference) == true))
-                {
-                    var expected = resource.ProcessProfile!.CredentialReference == null ? "imported"
-                        : TypedCredentials.Prefix + resource.CredentialKind;
-                    if (kind != expected) throw TypedCredentials.Mismatch();
-                }
-                _rotating = input.Reference;
-                InvalidateLocked(r => r.ProcessProfile?.References().Contains(input.Reference) == true);
+                var expected = resource.ProcessProfile!.CredentialReference == null ? "imported"
+                    : TypedCredentials.Prefix + resource.CredentialKind;
+                if (kind != expected) throw TypedCredentials.Mismatch();
             }
-            await _secrets.PutAsync(new SecretMetadata(input.Reference, input.OwnerProject, null, now, expires, kind),
-                input.Value, cancellationToken);
+            if (_secrets is IManagedSecretStore)
+                await AuthorizeVaultAsync(input.Reference, input.ExpectedRevision, previous, "replace", cancellationToken);
+            var metadata = CreateMetadata(input.Reference, input.OwnerProject, kind, UtcNow(), input.TtlSeconds,
+                input.ExpiresAt, detected, previous);
+            StartChange(input.Reference);
+            await _secrets.PutAsync(metadata, input.Value, cancellationToken);
         }
-        finally
-        {
-            lock (_gate)
-            {
-                foreach (var r in _resources.List().Where(r => r.ProcessProfile?.References().Contains(input.Reference) == true))
-                    _credentialVersions[r.Id] = CredentialRevision(r) + 1;
-                _rotating = null;
-            }
-            _editing.Release();
-        }
+        finally { FinishChange(); }
 
         await AuditAsync("secret.put", "local-admin", input.OwnerProject, null, null, null, null, null,
             "stored", new Dictionary<string, string?> { ["secretReference"] = input.Reference }, cancellationToken);

@@ -34,7 +34,14 @@ public sealed partial class BrokerRuntime
         PersistStateLocked();
     }
 
-    public async Task ReplaceRegistryAsync(IResourceRegistry next, Action commit, CancellationToken cancellationToken)
+    public bool MatchesRegistry(IResourceRegistry registry)
+    {
+        lock (_gate)
+            return registry.List().Count == _resources.List().Count && registry.List().All(r =>
+                _resources.Find(r.Id) is { } current && VersionOf(r) == VersionOf(current));
+    }
+
+    public async Task ReplaceRegistryAsync(IResourceRegistry next, Action commit, CancellationToken cancellationToken, string? resourceId = null)
     {
         await _editing.WaitAsync(cancellationToken);
         try
@@ -47,7 +54,7 @@ public sealed partial class BrokerRuntime
             }
         }
         finally { _editing.Release(); }
-        await AuditAsync("registry.replace", "local-admin", null, null, null, null, null, null, "updated",
+        await AuditAsync("registry.replace", "local-admin", null, resourceId, null, null, null, null, "updated",
             new Dictionary<string, string?>(), cancellationToken);
     }
 

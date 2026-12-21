@@ -36,6 +36,7 @@ var tests = new List<(string Name, Func<Task> Run)>
 };
 
 AccessChecks.Register(tests);
+tests.Add(("Vault lifecycle and revision checks", VaultChecks.Run));
 tests.Add(("Create access safely in one operation", WizardChecks.Run));
 StorageChecks.Register(tests);
 ConcurrencyChecks.Register(tests);

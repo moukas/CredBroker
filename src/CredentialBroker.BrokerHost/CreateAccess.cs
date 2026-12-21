@@ -91,7 +91,7 @@ public sealed partial class AdminSettings
             var next = new JsonResourceRegistry(stage);
             var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
             await runtime.AuthorizeRegistryEditAsync(digest, ct, !_enabled && input.Executable != null, profile);
-            await runtime.AddProfileAsync(next, profile.Id, new(reference, kind.Kind, input.Fields, input.ClientId, input.TtlSeconds), () =>
+            await runtime.AddProfileAsync(next, profile.Id, new(reference, kind.Kind, input.Fields, input.ClientId, input.TtlSeconds, ExpiresAt: input.ExpiresAt), () =>
             {
                 if (current.Revision != Current().Revision)
                     throw new BrokerException("stale_registry", "Reload the registry.");

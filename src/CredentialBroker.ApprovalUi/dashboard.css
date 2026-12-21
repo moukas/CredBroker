@@ -139,3 +139,28 @@ summary{color:var(--blue);font-size:13px;font-weight:600;margin:14px 0}
 #wizard .wizardActions button{flex:1}
 @media(max-width:1030px){#wizard{grid-template-columns:1fr}}
 @media(max-width:740px){header{flex-wrap:wrap}.sync{width:100%}#addAccess{margin-right:auto}#wizard .pair,#wizard .secretRow{grid-template-columns:1fr}#wizard article{padding:16px}}
+
+.vaultFilters,.vaultActions,.vaultActions form,.vaultCounts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vaultFilters{margin-bottom:16px}.vaultFilters input{flex:1;min-width:190px}
+#vault .vaultList{padding:0;overflow:hidden}
+.vaultGrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.05fr) minmax(0,1fr) minmax(0,1.5fr) 16px;align-items:center;gap:16px;margin:0;padding:16px 21px;color:var(--ink);font-weight:400;font-size:14px}
+.vaultHead{background:#f9faff;color:var(--sub);font-size:12px;font-weight:650}
+.vaultRow{border-top:1px solid var(--line)}
+.vaultRow>summary:after{content:"⌄";justify-self:end;color:var(--blue);font-size:18px}
+.vaultRow[open]>summary:after{transform:rotate(180deg)}
+.vaultRow[open]>summary,.vaultRow>summary:hover{background:#f4f6ff}
+.vaultRow .entry:first-child{border-top:0;padding-top:0}
+.vaultBody{padding:4px 22px 20px}
+.vaultBody .entry{padding-bottom:6px}
+.vaultBody .editProfile,.vaultActions,.vaultBody small{margin-top:10px}
+.vaultActions{padding-top:14px;border-top:1px solid var(--line)}
+.stateLabel{font-size:13px;color:var(--sub)}
+[data-state=valid] .stateLabel{color:var(--good)}
+[data-state=soon] .stateLabel{color:#925300}
+[data-state=expired] .stateLabel,[data-state=missing] .stateLabel{color:#af2f32}
+#vaultImport{padding:8px 20px;scroll-margin:72px;margin-top:16px;max-width:100%}
+#vaultImport .stack{max-width:690px}#cancelImport{margin:12px 0}
+#vaultEmpty{padding:24px;text-align:center}
+.vaultCounts{margin:20px 0}.vaultCounts a{background:#f4f6fb;padding:12px 16px;border-radius:10px;flex:1;min-width:110px}
+.vaultCounts strong{display:block;color:var(--blue);font-size:22px}
+@media(max-width:740px){.vaultHead{display:none}.vaultRow>summary{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:8px;padding:14px}.vaultRow>summary:after{display:none}.vaultBody{padding:6px 14px 14px}.vaultFilters select{flex:1;min-width:125px}.vaultFilters input{flex-basis:100%}}

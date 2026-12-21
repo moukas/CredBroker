@@ -5,10 +5,10 @@
   if (!$("#requests")) return;
   const pages = {
     requests: ["Žádosti o přístup", "Zkontrolujte cíl, oprávnění a dobu platnosti."],
-    access: ["Přístupy a procesy", "Odvoláním přístupu zastavíte i jeho běžící procesy."],
+    overview: ["Přehled", "Provoz brokeru a platnost přihlašovacích údajů."],
+    access: ["Konverzace", "Odvoláním přístupu zastavíte i jeho běžící procesy."],
     create: ["Přidat přístup", "Vyberte službu ze seznamu nebo napište novou. Každý přístup pojmenujte podle jeho účelu."],
-    profiles: ["Servery a přístupy", "Oprávnění vycházejí z registru. Skutečný rozsah určuje poskytovatel."],
-    clients: ["Spárovaní klienti", "Párování propojuje klienta s účtem v operačním systému."],
+    clients: ["Aplikace", "Párování propojuje klienta s účtem v operačním systému."],
     audit: ["Historie událostí", "Posledních 25 událostí brokeru v místním čase."],
     vault: ["Trezor", "Spravujte přihlašovací údaje bez zveřejnění jejich hodnot."],
     settings: ["Nastavení", "Správa registru serverů, profilů a pravidel přístupu."]
@@ -29,6 +29,7 @@
     if (!error) timer = setTimeout(() => box.hidden = true, 6000);
   }
   function showPage() {
+    if (location.hash === "#profiles") history.replaceState(null, "", "#vault");
     const target = location.hash.match(/^#requests\/([A-Za-z0-9_-]+)$/)?.[1];
     if (target) {
       $("#search").value = $("#env").value = "";
@@ -46,7 +47,8 @@
     $("#addAccess").hidden = key === "create";
     if (key === "create") $("#feedback").hidden = true;
     if (key !== "create") $("#wizard").reset();
-    $("#metrics").hidden = !["requests","access"].includes(key);
+    if (key !== "vault") $("#vaultImport").open = false;
+    $("#metrics").hidden = !["requests","access","overview"].includes(key);
     $("#heading").textContent = pages[key][0];
     $("#subtitle").textContent = pages[key][1];
     document.title = pages[key][0] + " · Credential Broker";
@@ -76,6 +78,13 @@
     $("#details").hidden = !selected;
   }
   function ages() {
+    for (const node of all(".countdown")) {
+      const remaining = Math.ceil((Date.parse(node.dataset.expiry) - Date.now()) / 1000);
+      node.textContent = remaining <= 0 ? "Platnost skončila" : "Zbývá " +
+        (remaining >= 86400 ? Math.floor(remaining / 86400) + " d" : remaining >= 3600 ?
+        Math.floor(remaining / 3600) + " h " + Math.floor(remaining % 3600 / 60) + " min" :
+        remaining >= 60 ? Math.floor(remaining / 60) + " min " + remaining % 60 + " s" : remaining + " s");
+    }
     for (const age of all(".age")) {
       const dt = new Date(age.dataset.date);
       const minutes = Math.max(0, Math.floor((Date.now() - dt)/60000));
@@ -143,10 +152,11 @@
         selected = null;
         if (!saving) notify("Žádost již není ve frontě. Stav ověříte v historii.");
       }
-      for (const id of ["sessions","servers","paired","events"]) {
+      for (const id of ["sessions","servers","paired","events","vaultOverview"]) {
         const node = $("#"+id), newer = $("#"+id,fresh);
         if (node.innerHTML !== newer.innerHTML) node.replaceChildren(...newer.childNodes);
       }
+      refreshVault(fresh);
       for (const counter of all("[data-count]")) {
         counter.textContent = $('[data-count="'+counter.dataset.count+'"]',fresh).textContent;
       }
@@ -212,6 +222,15 @@
     if (saving || e.target.id === "profileEditor") return;
     const form = e.target, button = e.submitter, data = new FormData(form, button);
     const path = new URL(form.action).pathname;
+    if (data.get("expiry")) data.set("expiresAt", new Date(data.get("expiry")).toISOString());
+    if (form.dataset.revision) data.set("revision", form.dataset.revision);
+    const operation = data.get("operation");
+    if (operation === "verify" && !confirm("Odeslat token přímo službě " + button.dataset.provider + " pro ověření přihlášení?")) return;
+    if (path === "/manage/vault" && ["delete","disable"].includes(operation)) {
+      const row = form.closest(".vaultRow");
+      const warning = operation === "delete" ? "Trvale odstranit údaj? Profily zůstanou bez hodnoty." : "Deaktivovat údaj?";
+      if (!confirm(row.dataset.title + "\n" + warning + " Zruší se související oprávnění a běžící úlohy všech propojených profilů.")) return;
+    }
     if (path === "/manage/settings") {
       try { if (!Array.isArray(JSON.parse(data.get("json")))) throw Error(); }
       catch { notify("Zkontrolujte JSON. Registr musí být pole profilů.", true); return; }
@@ -223,7 +242,7 @@
     try {
       const verifying = form.dataset.identity === "yes";
       if (verifying) notify("Dokončete ověření identity v systémovém okně.");
-      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path === "/manage/create" || path === "/manage/settings" ? 105000 : 15000)});
+      const response = await fetch(path, {method:"POST", body:data, headers:{"X-CB-UI":"1"},signal:AbortSignal.timeout(verifying || path.startsWith("/manage/") ? 105000 : 15000)});
       if (!response.ok) {
         if (response.status === 409) await update(true);
         notify(response.status === 403 ? "Platnost stránky skončila. Načtěte ji znovu." :
@@ -232,16 +251,20 @@
       }
       if (path === "/manage/create") {
         form.reset();
-        history.replaceState(null, "", "#profiles");
+        history.replaceState(null, "", "#vault");
         sessionStorage.setItem("createdAccess", "yes");
         location.reload();
         return;
       }
+      if (path === "/manage/vault-edit") { sessionStorage.setItem("editedAccess","yes"); location.reload(); return; }
       if (path === "/manage/settings") { location.reload(); return; }
-      const message = path.startsWith("/approve/") ? (data.get("reusable") ? "Přístup pro konverzaci povolen." : "Jednorázový přístup povolen.") :
+      const vaultMessages = {verify:"Služba ověřila token pro čtení účtu. Další oprávnění nebyla testována.", check:"Údaj lze dešifrovat a má očekávaný formát. Přihlášení u služby nebylo ověřeno.",
+        delete:"Údaj odstraněn z trezoru. U poskytovatele ho odvolejte zvlášť.", enable:"Údaj aktivován.", disable:"Údaj deaktivován."};
+      const message = path === "/manage/vault" ? vaultMessages[operation] : path.startsWith("/approve/") ? (data.get("reusable") ? "Přístup pro konverzaci povolen." : "Jednorázový přístup povolen.") :
         path.startsWith("/deny/") ? "Žádost zamítnuta." : (path.endsWith("secret") || path.endsWith("credential")) ? "Údaj uložen do trezoru." :
         path.endsWith("unpair") ? "Párování zrušeno." : "Přístup odvolán.";
       form.reset();
+      if (form.dataset.revision) closeImport();
       notify(message);
       await update(true);
     } catch { notify("Výsledek není potvrzený. Než akci zopakujete, zkontrolujte historii.",true); }
@@ -254,6 +277,103 @@
       saving = false;
     }
   });
+  const vaultRows = () => all(".vaultRow");
+  let vaultHtml = $("#vaultRows").innerHTML;
+  function filterVault() {
+    const query = normalize($("#vaultQuery").value.trim()), env = $("#vaultEnv").value;
+    const kind = $("#vaultKind").value, state = $("#vaultState").value;
+    const items = vaultRows();
+    for (const row of items) {
+      const d = row.dataset;
+      row.hidden = !normalize(d.find).includes(query) || !!(env && !d.env.split(" ").includes(env) ||
+        kind && d.kind !== kind || state && d.state !== state);
+    }
+    $("#vaultEmpty").hidden = items.some(r => !r.hidden);
+    $("#vaultEmpty").textContent = items.length ? "Žádné položky neodpovídají výběru." : "Zatím nemáte uložené údaje. Zvolte Přidat přístup.";
+  }
+  function refreshVault(fresh) {
+    const next = $("#vaultRows", fresh);
+    if (next.innerHTML === vaultHtml) return;
+    vaultHtml = next.innerHTML;
+    const expanded = new Map(vaultRows().filter(r => r.open).map(r => [r.dataset.ref, !!$(".changes",r)?.open]));
+    $("#vaultRows").replaceChildren(...next.childNodes);
+    for (const row of vaultRows()) {
+      row.open = expanded.has(row.dataset.ref);
+      if (expanded.get(row.dataset.ref) && $(".changes",row)) $(".changes",row).open = true;
+    }
+    filterVault();
+  }
+  function closeImport() {
+    const panel = $("#vaultImport");
+    panel.open = false;
+    $("#importTitle").textContent = "Samostatný údaj";
+    $(".legacy-secret").open = false;
+    $(".legacy-secret").hidden = false;
+    for (const form of all("form", panel)) {
+      form.reset();
+      form.hidden = false;
+      delete form.dataset.revision;
+      delete form.dataset.identity;
+      for (const label of all("label",form)) label.hidden = false;
+    }
+  }
+  $("#cancelEdit").onclick = () => $("#vaultEditor").hidden = true;
+  if (sessionStorage.getItem("editedAccess")) {
+    sessionStorage.removeItem("editedAccess");
+    notify("Přístup byl upraven.");
+  }
+  $("#cancelImport").onclick = closeImport;
+  $("#vaultImport").ontoggle = e => { if (!e.target.open) closeImport(); };
+  $(".vaultFilters").oninput = filterVault;
+  $("#overview").onclick = e => {
+    const link = e.target.closest("[data-filter]");
+    if (link) {
+      for (const input of all(".vaultFilters input,.vaultFilters select")) input.value = "";
+      $("#vaultState").value = link.dataset.filter;
+      filterVault();
+    }
+  };
+  $("#vaultRows").onclick = e => {
+    const edit = e.target.closest(".editVault");
+    if (edit) {
+      closeImport();
+      const p = JSON.parse(edit.dataset.profile), editor = $("#vaultEditor"), form = $("form", editor);
+      form.reset();
+      for (const [name,value] of Object.entries({id:p.id, version:p.version, display:p.displayName, endpoint:p.endpoint,
+        purpose:p.purpose, aliases:p.aliases?.join(", "), permissions:p.permissions?.join(", "), mode:p.approvalMode}))
+        form.elements.namedItem(name).value = value ?? "";
+      for (const option of form.elements.mode.options) option.disabled = p.environment === "ProdAdmin"
+        ? option.value !== "Identity" : option.value === "Auto" && (p.environment === "Prod" || !!p.scriptMode);
+      editor.hidden = false;
+      editor.scrollIntoView({block:"start"});
+      form.elements.display.focus();
+      return;
+    }
+    if (!e.target.closest(".replaceSecret")) return;
+    $("#vaultEditor").hidden = true;
+    const row = e.target.closest(".vaultRow"), info = row.dataset;
+    const panel = $("#vaultImport"), legacy = info.kind === "imported";
+    closeImport();
+    $("#importTitle").textContent = info.title + " · " + (info.state === "missing" ? "Doplnit údaj" : "Nahradit údaj");
+    $("#credentialForm").hidden = legacy;
+    $(".legacy-secret").hidden = !legacy;
+    $(".legacy-secret").open = legacy;
+    const form = legacy ? $(".legacy-secret form") : $("#credentialForm");
+    form.dataset.revision = info.revision;
+    form.dataset.identity = info.identity;
+    for (const name of ["id","owner","kind"]) {
+      const input = form.elements.namedItem(name);
+      if (!input) continue;
+      input.value = name === "id" ? info.ref : info[name];
+      input.closest("label").hidden = true;
+    }
+    if (!legacy) form.elements.kind.dispatchEvent(new Event("change"));
+    panel.open = true;
+    panel.scrollIntoView({block:"start"});
+    $("input[type=password]:enabled, input[type=text]:enabled, textarea:enabled", form)?.focus();
+  };
+  filterVault();
+
   function initWizard() {
     const form = $("#wizard"), field = name => form.elements.namedItem(name);
     let suggested = "";
@@ -311,7 +431,7 @@
     const raw = $('textarea[name=json]');
     let dirty = false, previous, currentProfile;
     const commit = $('form[action="/manage/settings"]');
-    $("#profiles").addEventListener("click", open);
+    $("#vault").addEventListener("click", open);
     function open(event) {
       const row = event.target.closest("[data-resource]");
       if (!row) return;

@@ -6,6 +6,8 @@ To connect a credential to a paired client, open [＋ Přidat přístup](http://
 
 Running `start.cmd` again restarts the source broker and dashboard before building. This ends active grants and broker-managed processes. Only Release executables from the same checkout and Windows session are targeted. Installed copies and separate MCP deployments are left alone. The diagnostic `start.cmd --check` refuses to interrupt a running source instance.
 
+Manage stored credentials, expiry and rotation in the [vault](http://127.0.0.1:17643/#vault). See the [vault guide](docs/CREDENTIALS.md).
+
 The source launcher uses the current user's vault and seeds `%LOCALAPPDATA%\CredentialBroker\config\resources.json` once. Set `CB_RESOURCE_CONFIG` to use an existing registry. For a disposable demo use [scripts/run-demo.cmd](scripts/run-demo.cmd).
 
 [Schvalování, Windows Hello a oznámení](docs/APPROVALS.md) · [Typy údajů a předání do procesu](docs/CREDENTIALS.md) · [Nasazení na Windows a Linuxu](docs/NASAZENI.md) · [Rozhraní a UX review](docs/UX-REVIEW.md) · [Výsledky testů](VALIDATION.md)

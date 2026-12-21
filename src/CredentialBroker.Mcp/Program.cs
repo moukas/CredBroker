@@ -208,7 +208,7 @@ static object FindProfile(List<ResourceView> profiles, JsonElement args)
         status = matches.Length switch { 0 => "not_found", 1 => "unique", _ => "ambiguous" },
         resource_id = matches.Length == 1 ? matches[0].Id : null,
         candidates = matches.Select(p => new { service = p.ServerId, name = p.DisplayName, p.Endpoint, p.Environment,
-            p.CredentialKind, p.Permissions, p.Purpose, p.Aliases, p.ApprovalMode, p.CheckOnly, p.ProcessExecutionImplemented })
+            p.CredentialKind, p.Permissions, p.Purpose, p.Aliases, p.ApprovalMode, p.CheckOnly, p.CredentialStatus, p.CredentialExpiresAt, p.ProcessExecutionImplemented })
     };
 }
 

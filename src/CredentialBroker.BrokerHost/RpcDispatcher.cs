@@ -45,7 +45,7 @@ public sealed class RpcDispatcher
                 platform = _hostInfo.Platform,
                 profile = _hostInfo.SecurityProfile
             }),
-            "resources.list" => Task.FromResult<object?>(_runtime.ListResources(request.PrincipalId)),
+            "resources.list" => Box(_runtime.DiscoverAsync(request.PrincipalId, cancellationToken)),
             "access.list" => Task.FromResult<object?>(_runtime.Inventory(request.PrincipalId)),
             "session.open" => Box(_runtime.OpenSessionAsync(
                 request.PrincipalId,
@@ -97,10 +97,14 @@ public sealed class RpcDispatcher
                 adminIpc = _hostInfo.AdminEndpoint.ToString(),
                 warning = "prototype admin plane; public clients require pairing, but the admin endpoint remains accessible to trusted same-user processes"
             }),
+            "admin.settings.enabled" when _settings != null => Task.FromResult<object?>(_settings.Enabled),
             "admin.settings" when _settings != null => Task.FromResult<object?>(_settings.Read()),
             "admin.audit" when _settings != null => Task.FromResult<object?>(_settings.Recent()),
             "admin.settings.save" when _settings != null => Box(_settings.SaveAsync(_runtime, Deserialize<RegistryDocument>(request.Payload), cancellationToken)),
             "admin.resources.list" => Task.FromResult<object?>(_runtime.ListResources()),
+            "admin.vault.list" => Box(_runtime.VaultAsync(cancellationToken)),
+            "admin.vault.edit" when _settings != null => Box(_settings.EditAsync(_runtime, Deserialize<VaultProfileEdit>(request.Payload), cancellationToken)),
+            "admin.vault.manage" => Box(_runtime.ManageVaultAsync(Deserialize<VaultAction>(request.Payload), cancellationToken)),
             "admin.snapshot" => Task.FromResult<object?>(_runtime.Snapshot()),
             "admin.access.list" => Task.FromResult<object?>(_runtime.Inventory()),
             "admin.clients.list" => Task.FromResult<object?>(_clients.List()),

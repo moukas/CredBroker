@@ -13,15 +13,30 @@ Vyplňte jeden formulář. Příkladem je služba **Jira**, prostředí **Produk
 - Vyberte spárovaného klienta a [schvalování](APPROVALS.md). Pro skutečné použití vyberte **Spustit konkrétní program**. Zadejte úplnou cestu k důvěryhodnému programu a případné pevné argumenty po jednom na řádek. Argumenty jsou uložené v registru, nesmějí obsahovat tajné hodnoty. Program musí umět použít proměnné uvedené níže. Volba **Pouze otestovat předání** slouží k ověření přítomnosti proměnných.
 - Potvrďte **Uložit přístup**. Broker vytvoří odkaz do trezoru a profil pro aktuální operační systém.
 
-V chatu můžete napsat „Použij přístup Čtení tiketů ABC pro firemní Jiru v produkci.“ MCP nástroj [profile_find](MCP-CONTRACT.md) vyhledá přístup podle služby, aliasu či hostu a upřesnění. Při více možnostech vrátí kandidáty bez výběru. K existujícím profilům lze popis a aliasy doplnit přes **Upravit profil** se zapnutým editorem.
+V chatu můžete napsat „Použij přístup Čtení tiketů ABC pro firemní Jiru v produkci.“ MCP nástroj [profile_find](MCP-CONTRACT.md) vyhledá přístup podle služby, aliasu či hostu a upřesnění. Při více možnostech vrátí kandidáty bez výběru. Popis a aliasy lze doplnit přímo v Trezoru přes **Upravit přístup**.
 
 Formulář funguje i při vypnutém editoru registru. V takovém případě přidání vlastního programu vyžaduje systémové ověření identity. Pokud už registr obsahuje profil vyžadující ověření identity, broker ověří každou změnu. Existující přístup se stejným názvem, serverem a prostředím formulář nepřepíše.
 
+## Správa trezoru
+
+Otevřete **Trezor** a vyhledejte položku podle služby, názvu, aliasu nebo hostu. Filtry prostředí, typu a stavu lze kombinovat. Jeden řádek odpovídá jednomu údaji v trezoru, i když ho sdílí více profilů. Rozbalením zobrazíte navázané profily, aktivní přístupy a historii. Dočasné údaje generované v relaci se v seznamu nezobrazují.
+
+- **Nahradit údaj** vyžaduje všechny hodnoty včetně volitelných polí, která chcete zachovat. Původní hodnoty nelze zobrazit. Výměna zachová ID profilů a případné vypnutí položky. Nastavte platnost nové hodnoty znovu.
+- **Deaktivovat** ponechá záznam v trezoru. Po aktivaci je třeba požádat o nový přístup. **Odstranit údaj** odstraní hodnotu z trezoru. U navázaných profilů pak lze použít **Doplnit údaj**. Výměna, deaktivace a odstranění zruší související oprávnění a zastaví procesy všech propojených profilů. Starý token odvolejte také u poskytovatele.
+- **Upravit přístup** mění název, adresu, aliasy, popis, deklarovaná oprávnění a schvalování. Změny adresy a schvalování při vypnutém pokročilém editoru a zásahy do chráněných položek vyžadují ověření identity. Pokročilý editor registru vyžaduje `CB_EDIT_REGISTRY=1`.
+- **Ověřit místně** kontroluje dostupnost a dešifrování hodnoty a u typovaných údajů také podporované kontroly formátu. Neověřuje přihlášení ani důvěryhodnost certifikačního řetězce.
+- U typu Token a OAuthTokens s jednoznačnou adresou GitHub.com nebo GitLab.com lze po potvrzení poslat přístupový token na [GitHub GET /user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user) nebo [GitLab GET /user](https://docs.gitlab.com/api/users/#retrieve-the-current-user). Ověření používá pevné HTTPS adresy, nesleduje přesměrování a neověřuje ostatní oprávnění. Přístup k údajům o účtu může být omezen rozsahem tokenu.
+- Historie obsahuje posledních 20 změn daného záznamu od zavedení této funkce a nedávné úpravy profilu z auditu. Místní správce je označen `local-admin`. Historie neobsahuje stará hesla. Po smazání záznamu zůstává samostatný audit.
+
+## Platnost
+
+Při novém importu nebo výměně broker načte konec platnosti certifikátu PFX či PEM. U JWT v poli Token nebo v přístupovém tokenu OAuth použije celočíselný údaj `exp` jako místní horní mez bez ověření podpisu. Zadané datum může odvozenou platnost zkrátit. Neznámá platnost znamená, že broker nemá k dispozici datum expirace. U dříve uložených údajů se datum automaticky nezjišťuje zpětně.
+
+V Přehledu vyberte položky před expirací. Windows tray kontroluje varování každých 15 sekund a při běhu aplikace upozorní na blížící se, kritickou a uplynulou platnost. U hodinového tokenu jsou hranice 15 a 5 minut. Kliknutí otevře Trezor. Upozornění závisí na nastavení Windows. Automatické obnovování tokenů není součástí této funkce.
+
 ## Samostatné uložení a ruční přiřazení
 
-V části **Trezor** zadejte jedinečný odkaz, projekt vlastníka, typ a hodnoty. Pro test a produkci zvolte odlišné odkazy. Platnost lze ponechat prázdnou nebo zadat 60 až 2 592 000 sekund. Všechna pole se ukládají do jednoho šifrovaného záznamu. Výměna nahradí i nepovinná pole a zruší předchozí oprávnění. Původní přístup odvolejte také u poskytovatele.
-
-V části **Nastavení** vyberte profil, zvolte typovaný údaj a přiřaďte stejný typ a odkaz. Zkontrolujte zobrazené proměnné a příkaz, připravte změnu a potvrďte uložení. Editor vyžaduje `CB_EDIT_REGISTRY=1`. Zkontrolujte seznam klientů, prostředí a schvalování. Výběr projektu sám o sobě neověřuje identitu klienta.
+Ve spodní části **Trezoru** rozbalte **Samostatný import do trezoru**. Zadejte jedinečný odkaz, projekt vlastníka, typ a hodnoty. Pro test a produkci zvolte odlišné odkazy. Hodnoty se ukládají do jednoho šifrovaného záznamu. Pro ruční propojení existujícího údaje s profilem vyberte v pokročilém editoru typovaný údaj a přiřaďte stejný typ a odkaz. Zkontrolujte cílové proměnné a příkaz.
 
 | Typ | Proměnné cílového procesu | Poznámka |
 |---|---|---|

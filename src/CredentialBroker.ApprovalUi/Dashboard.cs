@@ -59,7 +59,7 @@ internal static partial class Dashboard
         """;
 
     public static string Render(AdminSnapshot snapshot, ClientView[] clients, AuditSummary[] audit,
-        string csrf, RegistryDocument? settings)
+        string csrf, RegistryDocument? settings, VaultItem[] vault, bool advanced)
     {
         var access = snapshot.Access;
         var count = snapshot.Pending.Count;
@@ -76,13 +76,13 @@ internal static partial class Dashboard
                 <button id="menu" aria-label="Navigace" aria-expanded="false">{Icon("menu")}</button>
                 <nav><small>Provoz</small>
                 """);
+            Nav("overview", "Přehled", "pulse");
             Nav("requests", "Žádosti", "inbox", $"<b data-count='pending'>{count}</b>");
-            Nav("access", "Přístupy", "key");
+            Nav("access", "Konverzace", "key");
             Nav("audit", "Historie", "history");
             body.Append("<small>Správa</small>");
-            Nav("profiles", "Servery a přístupy", "servers");
-            Nav("clients", "Klienti", "clients");
             Nav("vault", "Trezor", "vault");
+            Nav("clients", "Aplikace", "clients");
             Nav("settings", "Nastavení", "settings");
             body.Append($"""
                 </nav><footer>{Icon("shield")}<div>Lokální režim<small>Osobní použití · v0.3</small></div></footer></aside>
@@ -127,7 +127,7 @@ internal static partial class Dashboard
         foreach (var item in snapshot.Pending) body.Append(Detail(item, csrf));
         body.Append("</div><div id='choose' hidden>" + Empty("Vyberte žádost", "Před rozhodnutím otevřete další žádost ve frontě.") + "</div></div><div class='panel' id='empty' hidden>");
         body.Append(Empty("Vše vyřízeno", "Nové žádosti se tu objeví automaticky.", "check"));
-        body.Append("<div class='shortcuts'><a href='#clients'>Správa klientů</a><a href='#profiles'>Procházet profily</a><a href='#audit'>Poslední rozhodnutí</a></div>");
+        body.Append("<div class='shortcuts'><a href='#clients'>Správa klientů</a><a href='#vault'>Otevřít trezor</a><a href='#audit'>Poslední rozhodnutí</a></div>");
         body.Append("</div><div class='panel' id='filtered' hidden>" +
             Empty("Žádná shoda", "Změňte vyhledávání nebo filtr prostředí.", "search") +
             "<button id='clear'>Zrušit filtry</button></div></section>");
@@ -157,8 +157,10 @@ internal static partial class Dashboard
             body.Append("</article>");
         }
         body.Append("</div></section>");
-        body.Append("<section class='view' id='profiles' hidden><div id='servers'>");
-        foreach (var group in snapshot.Profiles.GroupBy(p => p.ServerId))
+        body.Append(VaultView(vault, access, csrf, audit, advanced));
+        var linked = vault.SelectMany(v => v.Profiles).Select(p => p.Id).ToHashSet();
+        body.Append("<div id='profiles'><div id='servers'>");
+        foreach (var group in snapshot.Profiles.Where(p => !linked.Contains(p.Id)).GroupBy(p => p.ServerId))
         {
             body.Append($"<article class='panel'><h2>{Icon("servers")}{H(group.Key)}</h2>");
             foreach (var p in group)
@@ -175,8 +177,9 @@ internal static partial class Dashboard
                     """);
             body.Append("</article>");
         }
-        if (snapshot.Profiles.Count == 0) body.Append(Empty("Žádné profily", "Použijte tlačítko Přidat přístup.", "servers"));
-        body.Append("</div></section>");
+        body.Append("</div></div>");
+        if (settings != null) body.Append(VaultImport(csrf));
+        body.Append("</section>");
         body.Append("<section class='view' id='clients' hidden><div class='panel' id='paired'>");
         if (clients.Length == 0) body.Append(Empty("Žádní klienti", "Ve Windows použijte nabídku ikony v oznamovací oblasti. V terminálu spusťte CredentialBroker.Cli client pair <id>.", "clients"));
         foreach (var c in clients)
@@ -199,6 +202,8 @@ internal static partial class Dashboard
     {
         "access.request" => "Žádost o přístup", "access.approve" => "Schválení", "access.deny" => "Zamítnutí",
         "access.release" => "Odvolání", "execution.start" => "Start procesu", "execution.complete" => "Konec procesu",
+        "vault.verify" => "Ověření u služby", "vault.check" => "Kontrola údaje", "vault.delete" => "Smazání údaje",
+        "vault.disable" => "Deaktivace údaje", "vault.enable" => "Aktivace údaje",
         "access.create" => "Vytvoření přístupu", "session.open" => "Začátek relace", "session.close" => "Konec relace", "secret.put" => "Zápis do trezoru",
         "client.revoke" => "Zrušení párování", "registry.replace" => "Změna registru", "secret.generate" => "Vytvoření údaje",
         _ => H(name)
@@ -308,8 +313,14 @@ internal static partial class Dashboard
                 <button class="primary">Ověřit a uložit</button></form>
                 """;
         return $"""
-            <section id="vault" class="view" hidden><article class="panel editor"><h2>{Icon("vault")}Samostatný údaj</h2>
-            <p>Chcete údaj rovnou zpřístupnit klientovi? <a class="button" href="#create">＋ Přidat přístup</a></p>
+            <section id="settings" class="view" hidden><article class="panel editor"><h2>{Icon("settings")}Registr profilů</h2>
+            {registry}</article><article class="panel editor"><h2>Bezpečnost místní správy</h2>
+            <p>Rozhraní je určeno pro důvěryhodný uživatelský účet. Kdo ovládá tento prohlížeč, může schvalovat přístupy. Pro citlivou produkci použijte oddělené schvalování.</p></article></section>
+            """;
+    }
+    static string VaultImport(string csrf) => $"""
+            <details id="vaultImport" class="panel editor"><summary>Samostatný import do trezoru</summary>
+            <h2 id="importTitle">Samostatný údaj</h2>
             <p>Uloženou hodnotu nelze znovu zobrazit. Výměna zruší související přístupy a zastaví procesy. Původní token odvolejte také u poskytovatele.</p>
             <form id="credentialForm" class="stack" autocomplete="off" method="post" enctype="multipart/form-data" action="/manage/credential">{Hidden(csrf)}
             <label>Odkaz v trezoru<input name="id" required placeholder="např. demo/prod/read/account"></label>
@@ -317,19 +328,16 @@ internal static partial class Dashboard
             <label>Typ údaje<select name="kind">{KindOptions()}</select></label>
             {CredentialFields()}
             <small>Celkový limit hodnot je 24 KiB v UTF-8 včetně Base64.</small>
-            <label>Platnost v sekundách (volitelná)<input name="ttl" type="number" min="60" max="2592000" step="1"></label>
+            <label>Platnost do (volitelná)<input name="expiry" type="datetime-local"></label>
             <label><input type="checkbox" required name="confirm" value="yes">Potvrzuji uložení a případné nahrazení údaje</label>
             <button class="primary">Uložit typovaný údaj</button></form>
             <details class="legacy-secret"><summary>Původní zápis jedné tajné hodnoty</summary>
             <form class="stack" autocomplete="off" method="post" action="/manage/secret">{Hidden(csrf)}
             <label>Odkaz v trezoru<input name="id" required placeholder="např. demo/prod/read/token"></label>
             <label>Projekt vlastníka<input name="owner" required maxlength="80" pattern="[A-Za-z0-9._\-]+" placeholder="např. demo"></label>
+            <label>Platnost do (volitelná)<input name="expiry" type="datetime-local"></label>
             <label>Nová tajná hodnota<input name="value" required type="password" autocomplete="new-password"></label>
             <label><input type="checkbox" required name="confirm" value="yes">Potvrzuji uložení a případné nahrazení hodnoty</label>
-            <button class="primary">Uložit do trezoru</button></form></details></article></section>
-            <section id="settings" class="view" hidden><article class="panel editor"><h2>{Icon("settings")}Registr profilů</h2>
-            {registry}</article><article class="panel editor"><h2>Bezpečnost místní správy</h2>
-            <p>Rozhraní je určeno pro důvěryhodný uživatelský účet. Kdo ovládá tento prohlížeč, může schvalovat přístupy. Pro citlivou produkci použijte oddělené schvalování.</p></article></section>
+            <button class="primary">Uložit do trezoru</button></form></details><button type="button" id="cancelImport">Zavřít</button></details>
             """;
-    }
 }

@@ -204,6 +204,7 @@ function Get-TrayNotificationText($Request) {
 }
 
 function Get-TrayRequestUrl([string]$RequestId) {
+    if ($RequestId -eq '#vault') { return $url + '#vault' }
     if ([string]::IsNullOrWhiteSpace($RequestId)) { return $url }
     return $url + '#requests/' + [Uri]::EscapeDataString($RequestId)
 }
@@ -283,6 +284,8 @@ try {
     $timer.Interval = 300
     $script:pendingIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $script:notificationQueue = [Collections.Generic.Queue[object]]::new()
+    $script:expirySeen = @{}
+    $script:nextExpiry = [DateTime]::MinValue
     $script:nextPoll = [DateTime]::MinValue
     $script:nextBalloon = [DateTime]::MinValue
     $script:lastBalloonRequestId = $null
@@ -331,6 +334,30 @@ try {
                 # Preserve the last successful snapshot so transient failures do not repeat alerts.
                 $tray.Text = 'Credential Broker · Správa nedostupná'
             }
+        }
+        # Only mark warnings as seen when Windows has been asked to display them.
+        if ($now -ge $script:nextExpiry -and $now -ge $script:nextBalloon) {
+            $script:nextExpiry = $now.AddSeconds(15)
+            try {
+                $notices = Invoke-RestMethod ($url + 'api/expiry') -TimeoutSec 2
+                $current = @{}
+                $fresh = @()
+                foreach ($entry in $notices) {
+                    if (!$entry.key) { continue }
+                    $current[$entry.key] = $true
+                    if (!$script:expirySeen.ContainsKey($entry.key)) { $fresh += $entry }
+                }
+                if ($fresh.Count) {
+                    $first = $fresh[0]
+                    $title = if ($first.stage -eq 'expired') { 'Platnost údaje skončila' } elseif ($first.stage -eq 'critical') { 'Platnost údaje brzy skončí' } else { 'Blíží se konec platnosti' }
+                    $text = "$(Format-TrayField $first.label 95) · $($first.expires)"
+                    if ($fresh.Count -gt 1) { $text += " (+$($fresh.Count - 1) dalších)" }
+                    $script:lastBalloonRequestId = '#vault'
+                    $tray.ShowBalloonTip(8000, "CredBroker · $title", $text, [Windows.Forms.ToolTipIcon]::Warning)
+                    $script:nextBalloon = $now.AddSeconds(10)
+                }
+                $script:expirySeen = $current
+            } catch { } # Retry on the next poll without discarding earlier warnings.
         }
         # Windows displays one balloon at a time. Drop requests already handled while queued.
         if ($now -ge $script:nextBalloon) {

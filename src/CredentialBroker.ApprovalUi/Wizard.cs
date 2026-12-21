@@ -61,7 +61,7 @@ internal static partial class Dashboard
                 {(editing ? "" : "Nový program vyžaduje ověření identity.")}</small>
               </fieldset>
               <small id="checkNote" hidden>Pouze ověří přítomnost hodnot. Nepřipojí se ke službě.</small>
-              <details><summary>Omezit platnost údaje</summary><label>Platnost v sekundách<input type="number" name="ttl" min="60" max="2592000" placeholder="Bez omezení"></label></details>
+              <label>Platnost do (volitelná)<input type="datetime-local" name="expiry"><small>U certifikátů a JWT se použije dřívější zadaná nebo zjištěná platnost.</small></label>
               <label><input type="checkbox" name="confirm" required value="yes">Potvrzuji přístup pro zvoleného klienta</label>
               <div class="wizardActions"><button type="submit" class="primary">Uložit přístup</button><a href="#profiles" class="button">Zrušit</a></div>
             </article>

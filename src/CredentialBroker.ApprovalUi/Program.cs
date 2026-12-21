@@ -36,10 +36,15 @@ app.Use(async (context, next) =>
     catch (Exception ex) when (!context.Response.HasStarted)
     {
         var conflict = ex is RpcCallException { Code: "invalid_state" or "grant_not_found" or "session_not_found"
-            or "profile_changed" or "client_not_paired" or "request_not_found" or "credential_expired" };
+            or "profile_changed" or "client_not_paired" or "request_not_found" or "credential_expired" or "stale_vault" or "secret_not_found" };
         context.Response.StatusCode = conflict ? 409 : ex is RpcCallException ? 400 : 503;
-        var message = ex is RpcCallException { Code: "duplicate_access" } ? "Tento název už na serveru v daném prostředí používáte. Zvolte jiný název přístupu."
+        var message = ex is RpcCallException { Code: "stale_vault" or "secret_not_found" } ? "Údaj nebo propojené profily se změnily. Otevřete položku znovu."
+            : ex is RpcCallException { Code: "invalid_expiry" } ? "Zadejte platnost v budoucnosti."
+            : ex is RpcCallException { Code: "credential_unavailable" or "secret_expired" or "credential_disabled" } ? "Tento údaj je vypnutý nebo jeho platnost skončila."
+            : ex is RpcCallException { Code: "duplicate_access" } ? "Tento název už na serveru v daném prostředí používáte. Zvolte jiný název přístupu."
             : ex is RpcCallException { Code: "invalid_discovery" } ? "Použijte nejvýše 16 aliasů do 100 znaků a krátký popis."
+            : ex is RpcCallException { Code: "provider_denied" } ? "Služba požadavek odmítla. Zkontrolujte platnost a oprávnění tokenu."
+            : ex is RpcCallException { Code: "provider_unavailable" } ? "Služba ověření nepotvrdila. Zkuste to později."
             : ex is RpcCallException { Code: "invalid_access" } ? "Zkontrolujte server, adresu, oprávnění a pravidlo schválení."
             : ex is RpcCallException { Code: "invalid_program" } ? "Zadejte úplnou cestu k místnímu spustitelnému programu."
             : ex is RpcCallException { Code: "invalid_credential" } ? "Zkontrolujte formát a povinná pole přihlašovacího údaje."
@@ -72,8 +77,10 @@ async Task<IResult> DashboardResult(bool partial, CancellationToken ct)
     var snapshot = await admin.CallAsync<AdminSnapshot>("admin.snapshot", cancellationToken: ct);
     var clients = await admin.CallAsync<ClientView[]>("admin.clients.list", cancellationToken: ct);
     var audit = await admin.CallAsync<AuditSummary[]>("admin.audit", cancellationToken: ct);
+    var vault = await admin.CallAsync<VaultItem[]>("admin.vault.list", cancellationToken: ct);
     var settings = partial ? null : await admin.CallAsync<RegistryDocument>("admin.settings", cancellationToken: ct);
-    return Results.Content(Dashboard.Render(snapshot, clients, audit, csrfToken, settings), "text/html; charset=utf-8");
+    var advanced = partial ? await admin.CallAsync<bool>("admin.settings.enabled", cancellationToken: ct) : settings!.Revision.Length > 0;
+    return Results.Content(Dashboard.Render(snapshot, clients, audit, csrfToken, settings, vault, advanced), "text/html; charset=utf-8");
 }
 
 app.MapGet("/", (CancellationToken ct) => DashboardResult(false, ct));
@@ -115,6 +122,9 @@ app.MapPost("/deny/{requestId}", async (string requestId, HttpRequest request) =
 
     return Done(request);
 });
+
+app.MapGet("/api/expiry", async (CancellationToken ct) =>
+    Results.Ok(Dashboard.ExpiryNotices(await admin.CallAsync<VaultItem[]>("admin.vault.list", cancellationToken: ct), DateTimeOffset.UtcNow)));
 
 app.MapGet("/api/pending", async () =>
     Results.Ok(await admin.CallAsync<List<PendingRequestView>>("admin.requests.pending")));
@@ -172,6 +182,7 @@ async Task<IResult> Import(HttpRequest request, bool create, CancellationToken c
             return Results.BadRequest("Vyplňte povinné hodnoty do celkového limitu 24 KiB.");
         if (value.Length > 0) fields.Add(field.Name, value);
     }
+    if (!ReadExpiry(form, out var expiresAt)) return Results.BadRequest("Zkontrolujte datum platnosti.");
     if (create)
     {
         string Text(string name) => form[name].ToString().Trim();
@@ -187,13 +198,25 @@ async Task<IResult> Import(HttpRequest request, bool create, CancellationToken c
             Text("arguments").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             kind, fields, ttl,
             Text("aliases").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-            Optional("purpose"));
+            Optional("purpose"), expiresAt);
         await admin.CallAsync<SimpleStatusOutput>("admin.access.create", input, cancellationToken: ct);
         return Done(request);
     }
     await admin.CallAsync<SimpleStatusOutput>("admin.credential.put",
-        new CredentialPutInput(reference, kind, fields, owner, ttl), cancellationToken: ct);
+        new CredentialPutInput(reference, kind, fields, owner, ttl, form["revision"].FirstOrDefault(), expiresAt), cancellationToken: ct);
     return Done(request);
+}
+
+static bool ReadExpiry(IFormCollection form, out DateTimeOffset? expires)
+{
+    expires = null;
+    if (string.IsNullOrEmpty(form["expiresAt"])) return true;
+    if (!DateTimeOffset.TryParseExact(form["expiresAt"], "O", System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.None, out var instant) &&
+        !DateTimeOffset.TryParseExact(form["expiresAt"], "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out instant)) return false;
+    expires = instant.ToUniversalTime();
+    return expires > DateTimeOffset.UtcNow;
 }
 
 app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
@@ -205,6 +228,18 @@ app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
     if (form["confirm"] != "yes") return Results.BadRequest("Potvrďte změnu.");
     switch (action)
     {
+        case "vault-edit":
+            string Field(string name) => form[name].ToString().Trim();
+            string? Optional(string name) => Field(name) is { Length: > 0 } value ? value : null;
+            string[] ListField(string name) => Field(name).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (!Enum.TryParse<ApprovalMode>(Field("mode"), out var mode)) return Results.BadRequest("Zvolte schválení.");
+            await admin.CallAsync<SimpleStatusOutput>("admin.vault.edit", new VaultProfileEdit(id, Field("version"),
+                Field("display"), Optional("endpoint"), Optional("purpose"), ListField("aliases"), ListField("permissions"), mode));
+            break;
+        case "vault":
+            await admin.CallAsync<SimpleStatusOutput>("admin.vault.manage",
+                new VaultAction(id, form["revision"].ToString(), form["operation"].ToString()));
+            break;
         case "revoke":
             await admin.CallAsync<SimpleStatusOutput>("admin.grant.revoke", new RevokeGrantInput(id));
             break;
@@ -224,8 +259,9 @@ app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
             break;
         case "secret":
             if (string.IsNullOrWhiteSpace(form["value"])) return Results.BadRequest("Vyplňte tajnou hodnotu.");
+            if (!ReadExpiry(form, out var deadline)) return Results.BadRequest("Zkontrolujte datum platnosti.");
             await admin.CallAsync<SimpleStatusOutput>("admin.secret.put",
-                new SecretPutInput(id, form["value"].ToString(), form["owner"].ToString()));
+                new SecretPutInput(id, form["value"].ToString(), form["owner"].ToString(), ExpectedRevision: form["revision"].FirstOrDefault(), ExpiresAt: deadline));
             break;
         default: return Results.NotFound();
     }

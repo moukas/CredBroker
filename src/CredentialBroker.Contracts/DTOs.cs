@@ -63,7 +63,8 @@ public sealed record RevokeGrantInput(string GrantId, string? Reason = null);
 public sealed record PairClientInput(string ClientId);
 public sealed record PairClientOutput(string ClientId, string ClientToken, string BoundPeerIdentity);
 public sealed record RevokeClientInput(string ClientId);
-public sealed record SecretPutInput(string Reference, string Value, string OwnerProject, int? TtlSeconds = null);
+public sealed record SecretPutInput(string Reference, string Value, string OwnerProject, int? TtlSeconds = null,
+    string? ExpectedRevision = null, DateTimeOffset? ExpiresAt = null);
 public sealed record SimpleStatusOutput(bool Success, string Status);
 
 public sealed record ResourceView(
@@ -76,7 +77,8 @@ public sealed record ResourceView(
     bool ProcessExecutionImplemented,
     string ServerId = "", string Endpoint = "", string ProfileId = "", string CredentialKind = "",
     string[]? Permissions = null, string? EnvironmentVariable = null, string Version = "", string? ScriptMode = null, int? MaxTtlSeconds = null, CredentialField[]? CredentialFields = null,
-    string[]? Aliases = null, string? Purpose = null, bool CheckOnly = false);
+    string[]? Aliases = null, string? Purpose = null, bool CheckOnly = false,
+    string? CredentialStatus = null, DateTimeOffset? CredentialExpiresAt = null);
 
 public sealed record BindConversationInput(string ClientId, string ConversationId);
 public sealed record AccessInventory(SessionRecord[] Sessions, GrantRecord[] Grants, ExecutionSummary[] Executions);
