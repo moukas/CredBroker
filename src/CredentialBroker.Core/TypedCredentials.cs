@@ -67,6 +67,13 @@ public static class TypedCredentials
         return null;
     }
 
+    public static void ValidateStored(string reference, SecretMetadata metadata, byte[] value)
+    {
+        if (!metadata.Kind.StartsWith(Prefix, StringComparison.Ordinal)) throw Invalid();
+        var fields = JsonSerializer.Deserialize<Dictionary<string,string>>(value) ?? throw Invalid();
+        Encode(new CredentialPutInput(reference, metadata.Kind[Prefix.Length..], fields, metadata.OwnerProject));
+    }
+
     internal static string Encode(CredentialPutInput input) => Encode(input, out _);
 
     internal static string Encode(CredentialPutInput input, out DateTimeOffset? expires)

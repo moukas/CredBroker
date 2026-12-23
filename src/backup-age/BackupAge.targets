@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <AgeRID Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</AgeRID>
+    <AgeRID Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</AgeRID>
+    <AgeOS>linux</AgeOS>
+    <AgeOS Condition="$(AgeRID.StartsWith('win-'))">windows</AgeOS>
+    <AgeOS Condition="$(AgeRID.StartsWith('osx-'))">darwin</AgeOS>
+    <AgeArch>amd64</AgeArch>
+    <AgeArch Condition="$(AgeRID.EndsWith('-arm64'))">arm64</AgeArch>
+    <AgeName>cb-age</AgeName>
+    <AgeName Condition="'$(AgeOS)'=='windows'">cb-age.exe</AgeName>
+    <GoCommand Condition="'$(GoCommand)' == '' and '$(OS)' == 'Windows_NT' and Exists('$(SystemDrive)/Apps/go/bin/go.exe')">$(SystemDrive)/Apps/go/bin/go.exe</GoCommand>
+    <GoCommand Condition="'$(GoCommand)' == ''">go</GoCommand>
+    <BuildAge Condition="'$(BackupAgeBinary)' == ''">true</BuildAge>
+    <BackupAgeBinary Condition="'$(BuildAge)' == 'true'">$(MSBuildProjectDirectory)/obj/age/$(AgeRID)/$(AgeName)</BackupAgeBinary>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)NOTICE.txt" Link="cb-age-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(BackupAgeBinary)" Link="$(AgeName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildAgeHelper" BeforeTargets="PrepareForBuild" Condition="'$(BuildAge)' == 'true'"
+          Inputs="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)main.go;$(MSBuildThisFileDirectory)go.mod;$(MSBuildThisFileDirectory)go.sum" Outputs="$(BackupAgeBinary)">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" EnvironmentVariables="CGO_ENABLED=0;GOOS=$(AgeOS);GOARCH=$(AgeArch);GOWORK=off"
+          Command="&quot;$(GoCommand)&quot; build -mod=readonly -trimpath -o &quot;$(BackupAgeBinary)&quot; ." />
+  </Target>
+</Project>

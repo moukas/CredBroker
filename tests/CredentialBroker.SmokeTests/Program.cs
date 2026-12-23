@@ -66,12 +66,18 @@ tests.Add(("Create access safely in one operation", WizardChecks.Run));
 StorageChecks.Register(tests);
 ConcurrencyChecks.Register(tests);
 TypedCredentialChecks.Register(tests);
+if (args is ["--backup-only"] or ["--backup-only", _])
+{
+    tests.Clear();
+    if (args.Length==2) BackupChecks.ExchangeDirectory=Path.GetFullPath(args[1]);
+}
+tests.Add(("Authorized backup and portable recovery", BackupChecks.Run));
 var failed = 0;
 foreach (var test in tests)
 {
     try
     {
-        await test.Run().WaitAsync(TimeSpan.FromSeconds(60));
+        await test.Run().WaitAsync(TimeSpan.FromSeconds(test.Run == BackupChecks.Run ? 180 : 60));
         Console.WriteLine($"PASS  {test.Name}");
     }
     catch (Exception ex)
@@ -870,7 +876,7 @@ static async Task RevokingGrantStopsRealProcess()
             FixedArguments =
             [
                 "-NoProfile", "-NonInteractive", "-Command",
-                $"$child = Start-Process -FilePath 'cmd.exe' -PassThru -ArgumentList @('/c', 'timeout /t 2 /nobreak >nul & echo escaped > \"{quotedSentinel}\"'); Set-Content -LiteralPath '{quotedStartedMarker}' -Value $child.Id; Start-Sleep -Seconds 60"
+                $"$child = Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -PassThru -ArgumentList @('/c', 'timeout /t 2 /nobreak >nul & echo escaped > \"{quotedSentinel}\"'); Set-Content -LiteralPath '{quotedStartedMarker}' -Value $child.Id; Start-Sleep -Seconds 60"
             ]
         }
         : new ProcessLaunchDefinition
@@ -964,7 +970,7 @@ static async Task CompletedProcessCleansDescendants()
             FixedArguments =
             [
                 "-NoProfile", "-NonInteractive", "-Command",
-                $"Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'timeout /t 2 /nobreak >nul & echo escaped > \"{quotedSentinel}\"'); Write-Output 'parent done'"
+                $"Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList @('/c', 'timeout /t 2 /nobreak >nul & echo escaped > \"{quotedSentinel}\"'); Write-Output 'parent done'"
             ]
         }
         : new ProcessLaunchDefinition

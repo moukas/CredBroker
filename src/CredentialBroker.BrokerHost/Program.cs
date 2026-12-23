@@ -70,8 +70,9 @@ var hostInfo = new BrokerHostInfo(
     keyProtector.Name,
     publicEndpoint,
     adminEndpoint);
+var backups = new BackupService(home, runtime, vault, audit);
 var dispatcher = new RpcDispatcher(runtime, hostInfo, clients, adminAuth,
-    new AdminSettings(configPath, Path.Combine(home, "audit", "audit.jsonl")), security.Save);
+    new AdminSettings(configPath, Path.Combine(home, "audit", "audit.jsonl")), security.Save, backups);
 var publicServer = new LocalRpcServer(publicEndpoint, dispatcher.HandlePublicAsync);
 var adminServer = new LocalRpcServer(adminEndpoint, dispatcher.HandleAdminAsync, adminToken);
 
@@ -107,7 +108,7 @@ try
 {
     var listeners = new[] { publicServer.RunAsync(shutdown.Token), adminServer.RunAsync(shutdown.Token) };
     var services = new[] { ApprovalWebhook.RunAsync(runtime, shutdown.Token),
-        UnixNotifications.RunAsync(runtime, shutdown.Token), sweeper };
+        UnixNotifications.RunAsync(runtime, shutdown.Token), backups.Run(shutdown.Token), sweeper };
     await Task.WhenAny(listeners);
     shutdown.Cancel();
     await Task.WhenAll(listeners.Concat(services));

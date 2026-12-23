@@ -1,6 +1,6 @@
 # Credential Broker for LLM Agents — v0.3.0-rc.2
 
-**Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK installed. It builds the solution, starts the broker and opens a desktop dashboard in WebView2. No local HTTP listener or system root certificate is required. Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
+**Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK and Go 1.25 or newer installed. It builds the solution, starts the broker and opens a desktop dashboard in WebView2. No local HTTP listener or system root certificate is required. Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
 
 **Dashboard language** — Select **English** below **Nastavení** in the sidebar. Select **Čeština** below **Settings** to switch back. On small screens, open the navigation menu first. Switching reloads the view, so finish any unsaved edits first. The dashboard, native credential dialogs and Windows tray use the same preference in `CB_HOME/ui-language.txt` (`cs` by default, or `en`). Profile names, credential values and MCP identifiers stay unchanged.
 
@@ -19,6 +19,10 @@ The source launcher uses the current user's vault and seeds `%LOCALAPPDATA%\Cred
 Multiplatform foundation for a local credential broker that lets LLM agents use credentials without returning plaintext secrets into the model context.
 
 The original architecture/design remains in `docs/Credential-Broker-navrh-v0.1.md`. v0.2 moves the prototype from a Windows-only spike to a Windows/Linux/macOS codebase while keeping the same security model: Broker Core is the authority; MCP is only an adapter; grants are scoped and time-limited; secrets are resolved only at the execution boundary.
+
+## Encrypted backups
+
+Open **Backups** in the desktop app. Manual exports, recovery, recipient changes and schedules require OS verification. Approving a schedule authorizes only the selected directory, recipients and frequency until restart or configuration change. See [backup and recovery instructions](docs/BACKUPS.md) for private key handling, recovery checks and limitations.
 
 ## Current architecture
 
@@ -84,7 +88,7 @@ Main components:
 
 ## Requirements
 
-- .NET 10 SDK.
+- .NET 10 SDK and Go 1.25+ for building the bundled age helper. Release packages include the helper.
 - Windows 10/11 or Windows Server, a current Linux distribution, or current macOS.
 - Linux default vault protection requires Secret Service and `secret-tool` (`libsecret-tools` on many distributions). For headless Linux use the explicit passphrase mode described below.
 
@@ -92,7 +96,7 @@ No third-party MCP SDK is used in this prototype; the stdio adapter implements o
 
 ## Build
 
-With the .NET 10 SDK installed, Windows PowerShell 5.1 and CMD can both build Release. Run either command from the repository root.
+With the .NET 10 SDK and Go installed, Windows PowerShell 5.1 and CMD can both build Release. Run either command from the repository root.
 
 ```bat
 scripts\build.cmd

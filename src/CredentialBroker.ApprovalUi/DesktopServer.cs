@@ -41,14 +41,29 @@ internal sealed class DesktopServer(LocalRpcClient admin, string csrf) : IServer
     {
         var path = msg.Path;
         var post = path != "/live" && path != "/";
-        if (post && !Regex.IsMatch(path, @"^/(?:manage/(?:language|security|verify|create|credential|secret|vault|vault-edit|settings|unpair|revoke)|(?:approve|deny|proposal)/[a-zA-Z0-9_-]+)\z"))
+        if (post && !Regex.IsMatch(path, @"^/(?:manage/(?:backup|language|security|verify|create|credential|secret|vault|vault-edit|settings|unpair|revoke)|(?:approve|deny|proposal)/[a-zA-Z0-9_-]+)\z"))
             return new(msg.Id,403,T("Neznámá akce."));
         var data = msg.Fields;
         if (post && (data.GetValueOrDefault("csrf") != csrf ||
-            data.Keys.Any(k => k.StartsWith("field.") || k.StartsWith("file.") || k is "projectLiteral" or "value" or "dotenv")))
+            data.Keys.Any(k => k.StartsWith("field.",StringComparison.OrdinalIgnoreCase) || k.Equals("password",StringComparison.OrdinalIgnoreCase) || k.StartsWith("file.") || k is "projectLiteral" or "value" or "dotenv")))
             return new(msg.Id,403,T("Neplatný požadavek."));
         if (post && path.StartsWith("/manage/") && data.GetValueOrDefault("confirm") != "yes")
             return new(msg.Id,400,T("Potvrďte změnu."));
+        if (path == "/manage/backup" && data.GetValueOrDefault("op") is "generate" or "password" or "verify" or "add" or "preview" or "restore")
+        {
+            var create = data["op"] is "generate" or "password";
+            var fields = new List<CredentialField> {
+                new("backupPassword",create ? Dashboard.B("Nové heslo · alespoň 16 znaků","New password · 16 characters minimum")
+                    : Dashboard.B("Heslo archivu nebo klíče","Archive or key password"), "", !create) };
+            if (create) fields.Add(new("repeat",Dashboard.B("Zopakujte heslo","Repeat password"),""));
+            var result = await prompt(new(Dashboard.B("Zálohy","Backups"),
+                data.GetValueOrDefault("archive") ?? data.GetValueOrDefault("keyFile") ?? data.GetValueOrDefault("directory") ?? "", fields.ToArray()));
+            if (result == null) return new(msg.Id,400,T("Zápis zrušen."));
+            var password = result.GetValueOrDefault("backupPassword") ?? "";
+            if (create && (password.Trim().Length < 16 || password != result.GetValueOrDefault("repeat")))
+                return new(msg.Id,400,Dashboard.B("Hesla se liší nebo jsou krátká.","Passwords differ or are too short."));
+            data["field.backupPassword"] = password;
+        }
         if (path is "/manage/credential" or "/manage/create" or "/manage/secret")
         {
             var spec = CredentialCatalog.Find(path == "/manage/secret" ? "Token" : data.GetValueOrDefault("kind") ?? "");

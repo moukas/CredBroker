@@ -65,7 +65,7 @@ internal static partial class Dashboard
         """;
 
     public static string Render(AdminSnapshot snapshot, ClientView[] clients, AuditSummary[] audit,
-        string csrf, RegistryDocument? settings, VaultItem[] vault, bool advanced, SecurityStatus? security = null)
+        string csrf, RegistryDocument? settings, VaultItem[] vault, bool advanced, SecurityStatus? security = null, BackupStatus? backups = null)
     {
         var access = snapshot.Access;
         var count = snapshot.Pending.Count;
@@ -89,6 +89,7 @@ internal static partial class Dashboard
             body.Append($"<small>{T("Správa")}</small>");
             Nav("vault", T("Trezor"), "vault");
             Nav("clients", T("Aplikace"), "clients");
+            Nav("backups", B("Zálohy", "Backups"), "shield");
             Nav("settings", T("Nastavení"), "settings");
             body.Append($"""
                 <form method="post" action="/manage/language" class="language">{Hidden(csrf)}
@@ -205,6 +206,7 @@ internal static partial class Dashboard
                 <span>{H(evt.ResourceId ?? "—")}</span><code>{Decision(evt.Decision)}</code></div>
                 """);
         body.Append("</div></section>");
+        if (settings != null) body.Append(BackupPanel(backups, csrf));
         if (settings != null) body.Append(Wizard(snapshot.Profiles, clients, csrf, settings.Json.Length > 0) + Editor(settings, csrf, security!) + "</main></body></html>");
         return body.ToString();
     }

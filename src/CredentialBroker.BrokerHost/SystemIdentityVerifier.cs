@@ -13,7 +13,8 @@ internal sealed class SystemIdentityVerifier : IIdentityVerifier
     public async Task<bool> VerifyAsync(IdentityChallenge challenge, CancellationToken ct)
     {
         var scope = challenge.Reusable ? $"{T("Konverzace")} {Clean(challenge.ConversationId ?? "")}" : T("Jednorázově");
-        var message = challenge.Operations is ["security.verify"] ? $"CredBroker • {Clean(challenge.ResourceId)}"
+        var message = challenge.Operations is ["backup.authorize"] ? $"CredBroker • {challenge.ResourceId}"
+            : challenge.Operations is ["security.verify"] ? $"CredBroker • {Clean(challenge.ResourceId)}"
             : challenge.Operations is [var op] && op.StartsWith("vault.", StringComparison.Ordinal) && challenge.TtlSeconds == 0
             ? $"{T("CredBroker • Trezor")} • {op} • {Clean(challenge.ResourceId)} • {challenge.Environment}"
             : challenge.Operations is ["access.create"] && challenge.TtlSeconds == 0

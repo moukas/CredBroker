@@ -171,3 +171,15 @@ summary{color:var(--blue);font-size:13px;font-weight:600;margin:14px 0}
 .exposure{color:#8e4203;background:#fff2dc;border-radius:8px;padding:10px 12px;font-weight:600}.proposal{min-width:0}.proposal .stack{margin:12px 0}.proposal input[type=file]{font-size:13px}
 .policyGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
 .protection form.line{flex-wrap:wrap;gap:12px}.protection h3{margin:12px 0 0}.protection small{line-height:1.55}.protection label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}
+
+.backupGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px;align-items:start}
+.backupGrid .panel{min-width:0;padding:22px;overflow-wrap:anywhere}
+.backupGrid h3,.backupGrid details{margin:18px 0 8px}
+.backupGrid .stack{margin-top:14px;gap:10px}
+.backupGrid label,.backupGrid code{display:block}
+.backupGrid input[type=text],.backupGrid select,.backupGrid textarea{width:100%;margin-top:6px}
+.backupGrid summary{cursor:pointer;font-weight:600}
+#candidates{max-height:270px;overflow:auto}
+#candidates label{display:flex;align-items:center;gap:8px;padding:7px 0}
+#candidates input{width:auto}
+#keyHash{font-family:monospace;letter-spacing:.04em}

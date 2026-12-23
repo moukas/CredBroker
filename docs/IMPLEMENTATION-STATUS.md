@@ -4,6 +4,7 @@ See [conversation binding and the host matrix](CONVERSATIONS.md), [PowerShell](P
 
 | Area | Status | Notes |
 |---|---|---|
+| [Vault backup and recovery](BACKUPS.md) | Implemented | OS authorization, age archives, verified recipients, in-memory schedule, selective disabled restore and staged profile review |
 | Resource registry | Implemented | Validated JSON, opt-in admin updates, revision check, backup, affected access invalidation |
 | Resource JSON schema | Implemented | `config/resources.schema.json` |
 | Project/workspace registry | Not implemented | Project name is context, not trusted workspace identity |

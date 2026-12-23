@@ -34,6 +34,8 @@
   },true);
   document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("lockDesktop")?.addEventListener("click",()=>send("/lock"));
+    if (document.querySelector("#backups form") && (!document.querySelector("#backups #recovery") ||
+        !document.querySelector("#backups form[data-identity=yes] button[value=create]"))) return;
     if (location.hash === "#settings" && (!document.querySelector("#settings:not([hidden]) .protection") ||
         document.querySelectorAll(".policyGrid select").length !== 6)) return;
     if (document.documentElement.dataset.initialized === "yes" && document.querySelector("#requests") && !document.querySelector("[name^='field.'],input[type=password],input[type=file]")) {

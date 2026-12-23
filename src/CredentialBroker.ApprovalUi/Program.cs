@@ -68,6 +68,9 @@ app.Use(async (context, next) =>
             : ex is RpcCallException { Code: "stale_registry" } ? T("Registr se změnil. Obnovte stránku a zkuste to znovu.")
             : ex is RpcCallException { Code: "identity_unavailable" } ? T("Ověření identity není dostupné. Zkontrolujte nastavení operačního systému.")
             : ex is RpcCallException { Code: "identity_busy" } ? T("Probíhá jiné ověření identity. Po jeho dokončení to zkuste znovu.")
+            : ex is RpcCallException { Code: "backup_changed" } ? Dashboard.B("Změnil se archiv nebo nastavení. Načtěte stránku znovu.", "Archive or settings changed. Reload this page.")
+            : ex is RpcCallException { Code: "backup_conflict" } ? Dashboard.B("Vyberte pouze chybějící údaje.", "Select only missing credentials.")
+            : ex is RpcCallException { Code: "invalid_backup" } ? Dashboard.B("Zkontrolujte cestu, klíč, heslo a archiv.", "Check the path, key, password and archive.")
             : ex is RpcCallException { Code: "identity_denied" } ? T("Identita nebyla ověřena. Přístup nebyl udělen.")
             : conflict ? T("Požadavek již není aktuální. Zkontrolujte frontu.")
             : ex is RpcCallException ? T("Broker změnu nepřijal. Zkontrolujte zadané údaje.")
@@ -98,7 +101,8 @@ async Task<IResult> DashboardResult(bool partial, CancellationToken ct)
     var settings = partial ? null : await admin.CallAsync<RegistryDocument>("admin.settings", cancellationToken: ct);
     var advanced = partial ? await admin.CallAsync<bool>("admin.settings.enabled", cancellationToken: ct) : settings!.Revision.Length > 0;
     var security = partial ? null : await admin.CallAsync<SecurityStatus>("admin.security", cancellationToken: ct);
-    return Results.Content(Dashboard.Render(snapshot, clients, audit, csrfToken, settings, vault, advanced, security), "text/html; charset=utf-8");
+    var backups = partial || !Dashboard.Desktop ? null : await admin.CallAsync<BackupStatus>("admin.backup.status", cancellationToken: ct);
+    return Results.Content(Dashboard.Render(snapshot, clients, audit, csrfToken, settings, vault, advanced, security, backups), "text/html; charset=utf-8");
 }
 
 app.MapGet("/", (CancellationToken ct) => DashboardResult(false, ct));
@@ -271,6 +275,14 @@ app.MapPost("/manage/{action}", async (string action, HttpRequest request) =>
     if (form["confirm"] != "yes") return Results.BadRequest(T("Potvrďte změnu."));
     switch (action)
     {
+        case "backup":
+            if (!Dashboard.Desktop) return Results.StatusCode(403);
+            string? BackupField(string name) => form[name].FirstOrDefault();
+            var backup = new BackupRequest(form["op"].ToString(), form["revision"].ToString(),
+                BackupField("directory"), BackupField("keyFile"), BackupField("archive"), BackupField("field.backupPassword"),
+                BackupField("fingerprint"), BackupField("selection"), BackupField("digest"), BackupField("interval"));
+            return Results.Json(await admin.CallAsync<BackupResult>("admin.backup.execute", backup,
+                cancellationToken: request.HttpContext.RequestAborted), BrokerJson.Options);
         case "language":
             var language = form["language"].ToString();
             if (language is not ("cs" or "en")) return Results.BadRequest();

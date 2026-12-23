@@ -8,6 +8,7 @@ namespace CredentialBroker.BrokerHost;
 
 public sealed class RpcDispatcher
 {
+    private readonly BackupService? _backups;
     private readonly Action<SecurityPreferences>? _saveSecurity;
     private readonly AdminSettings? _settings;
     private readonly BrokerRuntime _runtime;
@@ -19,9 +20,10 @@ public sealed class RpcDispatcher
         BrokerRuntime runtime,
         BrokerHostInfo hostInfo,
         ClientPairingStore clients,
-        AdminTokenAuthenticator adminAuth, AdminSettings? settings = null, Action<SecurityPreferences>? saveSecurity = null)
+        AdminTokenAuthenticator adminAuth, AdminSettings? settings = null, Action<SecurityPreferences>? saveSecurity = null, BackupService? backups = null)
     {
         _settings = settings;
+        _backups = backups;
         _saveSecurity = saveSecurity;
         _runtime = runtime;
         _hostInfo = hostInfo;
@@ -107,6 +109,9 @@ public sealed class RpcDispatcher
             return PairVerifiedAsync(request, cancellationToken);
         return request.Method switch
         {
+            "admin.backup.status" when _backups != null => Box(_backups.Status(cancellationToken)),
+            "admin.backup.execute" when _backups != null => Box(_backups.Execute(
+                Deserialize<BackupRequest>(request.Payload), cancellationToken)),
             "admin.security" => Box(SecurityFile.Status(_runtime.Security, cancellationToken)),
             "admin.security.save" when _saveSecurity != null => Box(_runtime.SetSecurityAsync(
                 Deserialize<SecurityPreferences>(request.Payload), _saveSecurity, cancellationToken)),

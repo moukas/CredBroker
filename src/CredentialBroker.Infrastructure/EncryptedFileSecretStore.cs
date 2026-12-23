@@ -6,7 +6,7 @@ using CredentialBroker.Core;
 
 namespace CredentialBroker.Infrastructure;
 
-public sealed class EncryptedFileSecretStore : IManagedSecretStore
+public sealed partial class EncryptedFileSecretStore : IManagedSecretStore
 {
     private readonly string _vaultPath;
     private readonly string _masterKeyPath;

@@ -49,7 +49,7 @@ internal abstract class DesktopHost(DesktopServer server, bool check)
         if (page.Status != 200 || !page.Body.Contains("id=\"rows\"") || csrf == "" ||
             page.Body.Contains("name='field.") || page.Body.Contains("type='password'")) throw new InvalidOperationException("Desktop HTML failed.");
         foreach (var (path, token, status) in new[] {
-            ("/manage/security", "bad",403), ("/manage/security", System.Net.WebUtility.HtmlDecode(csrf),400),
+            ("/manage/backup","bad",403), ("/manage/security", "bad",403), ("/manage/security", System.Net.WebUtility.HtmlDecode(csrf),400),
             ("/admin",csrf,403), ("/live","",200) })
         {
             var response = await server.RequestAsync(new(2,path,new() { ["csrf"] = token }),NoPrompt,default);
@@ -68,6 +68,13 @@ internal abstract class DesktopHost(DesktopServer server, bool check)
         values["field.token"] = "synthetic";
         var injected = await server.RequestAsync(new(4,"/manage/create",values),NoPrompt,default);
         if (count != 1 || canceled.Status != 400 || injected.Status != 403) throw new InvalidOperationException("Native boundary failed.");
+        var backup = new Dictionary<string,string> { ["csrf"]=valid, ["confirm"]="yes", ["op"]="generate" };
+        var canceledBackup = await server.RequestAsync(new(6,"/manage/backup",backup), d =>
+            d.Fields.Length==2 && d.Fields[0].Name=="backupPassword" ? Task.FromResult<Dictionary<string,string>?>(null) : throw new InvalidOperationException(),default);
+        backup["field.backupPassword"]="synthetic";
+        var forged = await server.RequestAsync(new(7,"/manage/backup",backup),NoPrompt,default);
+        if (!page.Body.Contains("id='backups'") || !page.Body.Contains("id=\"recovery\"") || canceledBackup.Status!=400 || forged.Status!=403)
+            throw new InvalidOperationException("Desktop backup boundary failed.");
         var malformed = await server.RequestAsync(new(5,"/manage/security",new() { ["csrf"] = valid, ["confirm"]="yes" }),NoPrompt,default);
         if (malformed.Status != 400 || !malformed.Body.Contains(T("pravidla zabezpečení")))
             throw new InvalidOperationException("Desktop form validation failed.");

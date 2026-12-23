@@ -13,6 +13,7 @@
     clients: [t("Aplikace", "Applications"), t("Párování propojuje klienta s účtem v operačním systému.", "Pairing links the client to an operating system account.")],
     audit: [t("Historie událostí", "Event history"), t("Posledních 25 událostí brokeru v místním čase.", "The last 25 broker events in local time.")],
     vault: [t("Trezor", "Vault"), t("Spravujte přihlašovací údaje bez zveřejnění jejich hodnot.", "Manage credentials without revealing their values.")],
+    backups: [t("Zálohy a obnova","Backup and recovery"), t("Šifrované archivy trezoru, profilů a nastavení.","Encrypted archives of vault entries, profiles and settings.")],
     settings: [t("Nastavení", "Settings"), t("Správa registru serverů, profilů a pravidel přístupu.", "Manage security, servers, profiles and access rules.")]
   };
   let selected, descending = false, timer, polling, saving = false, generation = 0;
@@ -219,6 +220,11 @@
     });
     selectKind();
   }
+  $("#refreshBackup")?.addEventListener("click",()=>window.cbDesktop("/reload"));
+  for (const field of all("#backups input[type=text]")) field.addEventListener("input",()=>{
+    if (field.form.contains($("#recovery"))) $("#recovery").hidden = true;
+    if (field.closest("#enroll")) $("#proven").hidden = true;
+  });
   document.addEventListener("submit", async e => {
     e.preventDefault();
     if (saving || e.target.id === "profileEditor") return;
@@ -226,6 +232,17 @@
     const path = new URL(form.action).pathname;
     if (data.get("expiry")) data.set("expiresAt", new Date(data.get("expiry")).toISOString());
     if (form.dataset.revision) data.set("revision", form.dataset.revision);
+    if (path === "/manage/backup") {
+      const op = button.value;
+      data.set("op",op);
+      if (["delete","remove"].includes(op) && !confirm(button.textContent + "?")) return;
+      if (op === "restore") {
+        const chosen = all("#candidates input:checked:not(:disabled)").map(box=>box.value);
+        if (!chosen.length) return notify(t("Vyberte alespoň jeden údaj.","Select at least one entry."),true);
+        data.set("selection",chosen.join("\n"));
+        data.set("digest",$("#recovery").dataset.digest);
+      }
+    }
     const operation = data.get("operation");
     if (operation === "verify" && !confirm(t("Odeslat token přímo službě ", "Send the token directly to ") + button.dataset.provider + t(" pro ověření přihlášení?", " to verify sign-in?"))) return;
     if (path === "/manage/vault" && ["delete","disable"].includes(operation)) {
@@ -274,6 +291,66 @@
         if (response.status === 409) await update(true);
         notify(response.status === 403 ? t("Platnost stránky skončila. Načtěte ji znovu.", "This page expired. Reload it.") :
           response.status === 400 || response.status === 409 ? await response.text() : t("Operaci se nepodařilo ověřit. Zkontrolujte historii.", "Could not verify the operation. Check History."), true);
+        return;
+      }
+      if (path === "/manage/backup") {
+        const result = await response.json();
+        if (["verify","generate"].includes(result.action)) {
+          const panel = $("#proven");
+          panel.hidden = false;
+          for (const field of all("#enroll input[name=keyFile]")) field.value = result.path;
+          $("input[name=fingerprint]",panel).value = result.digest;
+          for (const field of all("input[type=text]",panel)) field.readOnly = true;
+          $("#keyHash").textContent = result.keyFingerprint;
+          $("#enroll").open = true;
+          panel.scrollIntoView({block:"nearest"});
+          notify(t("Klíč ověřen. Zkontrolujte cestu a otisk před schválením.", "Key verified. Check path and fingerprint before approval."));
+          return;
+        }
+        if (result.action === "preview") {
+          const panel = $("#recovery"), list = $("#candidates");
+          panel.dataset.digest = result.digest;
+          list.replaceChildren();
+          const conflicts = new Set(result.conflicts);
+          for (const ref of result.references) {
+            const row = document.createElement("label"), box = document.createElement("input");
+            box.type = "checkbox"; box.value = ref;
+            box.disabled = conflicts.has(ref);
+            box.checked = !box.disabled;
+            row.append(box,document.createTextNode(ref + (box.disabled ? t(" · existuje"," · exists") : "")));
+            list.append(row);
+          }
+          $("textarea",panel).value = result.profiles + "\n\n" + JSON.stringify(result.security,null,2);
+          $("#stageProfiles").onclick = () => {
+            const raw = $('textarea[name=json]');
+            if (!raw) return notify(t("Editor profilů je vypnutý. Viz Nastavení.","Profile editor disabled. See Settings."),true);
+            if (raw.readOnly || raw.value !== raw.defaultValue) return notify(t("Nejprve dokončete úpravy registru.","Finish pending registry edits first."),true);
+            const current = JSON.parse(raw.value);
+            const existing = new Set(current.map(p=>p.id));
+            const missing = JSON.parse(result.profiles).filter(p=>!existing.has(p.id));
+            if (!missing.length) return notify(t("Žádné chybějící profily.","No missing profiles."));
+            raw.value = JSON.stringify([...current,...missing],null,2);
+            raw.dispatchEvent(new Event("input"));
+            $("#advanced").open = true;
+            location.hash="settings";
+            setTimeout(()=>raw.focus(),100);
+            notify(t("Zkontrolujte cesty, programy a pravidla. Změny ještě nejsou uložené.","Review paths, programs and policies. Changes are not saved yet."));
+          };
+          $("#stageSecurity").onclick = () => {
+            const form = $('form[action="/manage/security"]'), p = result.security;
+            for (const k of ["verifyOpen","verifyEdits","verifyPairing"]) form.elements[k].checked=p[k];
+            form.elements.allowProd.checked=p.allowProdConversation;
+            form.elements.idle.value=String(p.idleMinutes);
+            for (const el of all(".policyGrid select",form)) el.value=p[el.name[0].toLowerCase()+el.name.slice(1)];
+            location.hash="settings";
+            notify(t("Pravidla čekají na kontrolu a samostatné uložení.","Review the staged settings and save them separately."));
+          };
+          panel.hidden = false;
+          panel.scrollIntoView({block:"nearest"});
+          notify(t("Náhled ověřen. Počet údajů ","Preview verified. Credentials ") + result.count);
+          return;
+        }
+        window.cbDesktop("/reload");
         return;
       }
       if (path === "/manage/verify") { notify(t("Identita ověřena. Žádné oprávnění nebylo vydáno.", "Identity verified. No access was granted.")); return; }

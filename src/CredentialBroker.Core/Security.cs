@@ -11,6 +11,17 @@ public sealed partial class BrokerRuntime
     private ApprovalMode Mode(ResourceDefinition resource) =>
         (ApprovalMode)Math.Max((int)DefaultPolicyEngine.EffectiveMode(resource), (int)Security.Minimum(resource.Environment));
 
+    public Task AuthorizeBackupAsync(string summary, CancellationToken ct) =>
+        VerifyIdentityAsync(new IdentityChallenge(NewId("backup"), summary, "local-admin",
+            ["backup.authorize"], 0, false, null, BrokerEnvironment.ProdAdmin, null), ct);
+
+    public async Task<T> WithStableVaultAsync<T>(Func<ResourceDefinition[], SecurityPreferences, Task<T>> action, CancellationToken ct)
+    {
+        await _editing.WaitAsync(ct);
+        try { return await action(_resources.List().ToArray(), Security); }
+        finally { _editing.Release(); }
+    }
+
     public Task VerifyOperatorAsync(string operation, CancellationToken ct) =>
         VerifyIdentityAsync(new IdentityChallenge(NewId("security"), operation, "local-admin",
             ["security.verify"], 0, false, null, BrokerEnvironment.LocalTest, null), ct);

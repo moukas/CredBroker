@@ -29,7 +29,7 @@ internal static class TypedCredentialChecks
             : throw new InvalidOperationException("This suite requires PowerShell 7 (pwsh on PATH).");
     }
 
-    private static Dictionary<string, string> Fields(string kind, bool optional)
+    internal static Dictionary<string, string> Fields(string kind, bool optional)
     {
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest("CN=CredentialBroker smoke test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
