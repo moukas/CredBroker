@@ -46,7 +46,7 @@ public sealed partial class EncryptedFileSecretStore
                 var m = record.Metadata;
                 if (reference != m.Reference) throw new InvalidDataException();
                 if (m.Kind == "generated" || m.SessionId != null || reference.StartsWith("local/", StringComparison.OrdinalIgnoreCase)) continue;
-                entries.Add(new(m, Unprotect(record, key)));
+                entries.Add(new(m with { Revocation = null }, Unprotect(record, key)));
             }
             return JsonSerializer.SerializeToUtf8Bytes(new Archive(1, DateTimeOffset.UtcNow, profiles, prefs, entries.ToArray()), _json);
         }
@@ -93,7 +93,7 @@ public sealed partial class EncryptedFileSecretStore
             foreach (var reference in chosen)
             {
                 var entry = items[reference];
-                var m = entry.Metadata with { Disabled = true, Revision = Guid.NewGuid().ToString("N") };
+                var m = entry.Metadata with { Revocation = null, Disabled = true, Revision = Guid.NewGuid().ToString("N") };
                 records.Add(reference, Protect(m, entry.Value, key));
             }
             ct.ThrowIfCancellationRequested();

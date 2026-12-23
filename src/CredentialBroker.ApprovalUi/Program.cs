@@ -236,7 +236,7 @@ async Task<IResult> Import(HttpRequest request, bool create, CancellationToken c
         string? Optional(string name) => Text(name) is { Length: > 0 } value ? value : null;
         if (!Enum.TryParse<BrokerEnvironment>(Text("environment"), out var env) ||
             !Enum.TryParse<ApprovalMode>(Text("approvalMode"), out var mode) ||
-            Text("delivery") is not ("check" or "custom") ||
+            Text("delivery") is not ("check" or "custom" or "ssh.exec" or "ssh.agent" or "teamcity.builds.latest" or "jira.issue.status") ||
             (Text("delivery") == "custom") != (Optional("executable") != null))
             return Results.BadRequest(T("Zkontrolujte prostředí, program a způsob schválení."));
         var input = new CreateAccessInput(Text("server"), Optional("endpoint"), Text("display"), env, mode,
@@ -245,7 +245,12 @@ async Task<IResult> Import(HttpRequest request, bool create, CancellationToken c
             Text("arguments").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             kind, fields, ttl,
             Text("aliases").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-            Optional("purpose"), expiresAt);
+            Optional("purpose"), expiresAt, Text("delivery") is "check" or "custom" or "ssh.exec" or "ssh.agent" ? null :
+                new ConnectorSetup(Text("delivery"), Text("apiTarget"), Optional("tokenEndpoint"),
+                    Optional("publicClient"), Optional("oauthScope"), Optional("revocationEndpoint")),
+            Text("delivery") is "ssh.exec" or "ssh.agent" ? new SshSetup(Text("sshUser"), Text("fingerprint"),
+                Text("delivery") == "ssh.agent" ? null : Text("sshCommand")) : null,
+            Text("restricted") == "yes");
         await admin.CallAsync<SimpleStatusOutput>("admin.access.create", input, cancellationToken: ct);
         return Done(request);
     }

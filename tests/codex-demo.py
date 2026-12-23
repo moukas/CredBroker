@@ -47,7 +47,7 @@ try:
     catalog = call("broker_help")["credentialKinds"]
     assert {item["kind"] for item in catalog} == {
         "Token", "Password", "UsernamePassword", "ApiKey", "ConnectionString",
-        "SshPrivateKey", "Pfx", "Pem", "OAuthClient", "OAuthTokens", "ServiceAccountJson",
+        "SshPrivateKey", "Pfx", "Pem", "OAuthClient", "OAuthRefresh", "OAuthTokens", "ServiceAccountJson",
     }
     assert all(field["environmentVariable"] for item in catalog for field in item["fields"])
     profile, = call("profiles_list")

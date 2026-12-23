@@ -24,7 +24,7 @@ public sealed partial class BrokerRuntime
             return Task.CompletedTask;
         if (added != null)
             return VerifyIdentityAsync(new IdentityChallenge(revision, added.DisplayName, added.AllowedClients.Single(),
-                ["access.create"], 0, false, null, added.Environment, Workload(added.ProcessProfile)), ct);
+                ["access.create"], 0, false, null, added.Environment, OperationSummary(added)), ct);
         return VerifyIdentityAsync(new IdentityChallenge(revision, T("Změna registru chráněných profilů"),
             "local-admin", ["registry.replace"], 0, false, null, BrokerEnvironment.ProdAdmin, null), ct);
     }

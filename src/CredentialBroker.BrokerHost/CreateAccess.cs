@@ -18,7 +18,7 @@ public sealed partial class AdminSettings
         static bool Valid(string s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max &&
             s == s.Trim() && !s.Any(char.IsControl);
         var kind = CredentialCatalog.Kinds.SingleOrDefault(k => k.Kind == input.CredentialKind);
-        if (kind == null || !Valid(input.Server, 100) || input.Server.Contains('/') ||
+        if (kind == null || input.Connector == null && input.Ssh == null && !CredentialCatalog.AllowsProcess(kind.Kind) || !Valid(input.Server, 100) || input.Server.Contains('/') ||
             !Valid(input.DisplayName, 120) || !Valid(input.ClientId, 80) ||
             !Enum.IsDefined(input.Environment) || !Enum.IsDefined(input.ApprovalMode) ||
             input.Environment == BrokerEnvironment.Prod && input.ApprovalMode == ApprovalMode.Auto ||
@@ -26,15 +26,21 @@ public sealed partial class AdminSettings
             input.TtlSeconds is < 60 or > 2592000 || input.Permissions.Length > 20 ||
             input.Permissions.Any(p => !Valid(p, 100)) || input.Arguments.Length > 32 ||
             input.Arguments.Any(a => !Valid(a, 1024))) throw InvalidAccess();
+        if (input.Ssh != null && (input.Connector != null || input.ApprovalMode != ApprovalMode.Identity) ||
+            input.Restricted && input.Executable == null) throw InvalidAccess();
         var endpoint = input.Endpoint;
-        if (endpoint != null && !endpoint.Contains("://")) endpoint = "https://" + endpoint;
+        if (endpoint != null && !endpoint.Contains("://")) endpoint = (input.Ssh != null ? "ssh://" : "https://") + endpoint;
         if (endpoint != null && (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             uri.Host.Length == 0 || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0 ||
             !Valid(endpoint, 512) || endpoint.Contains('\\') || endpoint.Any(char.IsWhiteSpace))) throw InvalidAccess();
 
         var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
-        ProcessLaunchDefinition launch;
-        if (input.Executable is { } exe)
+        ProcessLaunchDefinition? launch = null;
+        if (input.Connector != null || input.Ssh != null)
+        {
+            if (input.Executable != null || input.Arguments.Length != 0) throw InvalidAccess();
+        }
+        else if (input.Executable is { } exe)
         {
             if (!Valid(exe, 1024) || !Path.IsPathFullyQualified(exe) ||
                 OperatingSystem.IsWindows() && (exe.StartsWith(@"\\") || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) ||
@@ -76,11 +82,14 @@ public sealed partial class AdminSettings
             {
                 Id = "access/" + key, ServerId = server, Endpoint = endpoint, ProfileId = key,
                 Aliases = input.Aliases?.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                Purpose = input.Purpose, CheckOnly = input.Executable == null,
+                Purpose = input.Purpose, CheckOnly = input.Connector == null && input.Ssh == null && input.Executable == null,
                 DisplayName = input.DisplayName, Environment = input.Environment, ApprovalMode = input.ApprovalMode,
                 CredentialKind = kind.Kind, Permissions = input.Permissions, AllowedClients = [input.ClientId],
-                AllowedDeliveries = [DeliveryMode.ProcessEnv], AllowedOperations = ["process.run"],
-                ProcessProfile = new() { CredentialReference = reference,
+                AllowedDeliveries = input.Ssh != null ? [DeliveryMode.SshBroker] : input.Connector == null ? [DeliveryMode.ProcessEnv] : [DeliveryMode.ApiConnector],
+                AllowedOperations = [input.Ssh != null ? (input.Ssh.Command == null ? "ssh.agent" : "ssh.exec") : input.Connector?.Operation ?? "process.run"],
+                Ssh = input.Ssh is { } ssh ? new(reference, ssh.User, ssh.Fingerprint, ssh.Command) : null,
+                Api = input.Connector is { } c ? new(reference, c.Target, c.TokenEndpoint, c.ClientId, c.Scope, c.RevocationEndpoint) : null,
+                ProcessProfile = launch == null ? null : new() { CredentialReference = reference, Isolation = input.Restricted ? "restricted" : null,
                     Platforms = new Dictionary<string, ProcessLaunchDefinition> { [platform] = launch } }
             };
             var json = JsonNode.Parse(current.Json)!.AsArray();
@@ -92,7 +101,7 @@ public sealed partial class AdminSettings
             var next = new JsonResourceRegistry(stage);
             var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
             var securityRevision = runtime.Security.Revision;
-            await runtime.AuthorizeRegistryEditAsync(digest, ct, !_enabled && input.Executable != null, profile);
+            await runtime.AuthorizeRegistryEditAsync(digest, ct, input.Ssh != null || input.Connector != null || !_enabled && input.Executable != null, profile);
             await runtime.AddProfileAsync(next, profile.Id, new(reference, kind.Kind, input.Fields, input.ClientId, input.TtlSeconds, ExpiresAt: input.ExpiresAt), () =>
             {
                 if (current.Revision != Current().Revision)

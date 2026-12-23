@@ -13,11 +13,11 @@ public sealed partial class BrokerRuntime
         try
         {
             var profile = next.Find(id);
-            if (profile?.ProcessProfile?.CredentialReference != input.Reference ||
+            if ((profile?.Api?.CredentialReference ?? profile?.Ssh?.CredentialReference ?? profile?.ProcessProfile?.CredentialReference) != input.Reference ||
                 profile?.CredentialKind != input.CredentialKind || _resources.Find(id) != null ||
                 next.List().Count != _resources.List().Count + 1 ||
                 _resources.List().Any(r => next.Find(r.Id) is not { } other || VersionOf(other) != VersionOf(r) ||
-                    r.ProcessProfile?.References().Contains(input.Reference) == true))
+                    r.References().Contains(input.Reference) == true))
                 throw new BrokerException("stale_registry", "Reload the registry before adding a profile.");
 
             var metadata = CreateMetadata(input.Reference, input.OwnerProject, TypedCredentials.Prefix + input.CredentialKind,

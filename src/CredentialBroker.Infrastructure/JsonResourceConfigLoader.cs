@@ -50,6 +50,7 @@ public sealed class JsonResourceRegistry : IResourceRegistry
             if (r.AllowedDeliveries.Count == 0)
                 throw new InvalidOperationException($"Resource '{r.Id}' has no deliveries.");
 
+            ApiProfiles.Validate(r);
             if (r.ProcessProfile is not null &&
                 !r.AllowedDeliveries.Contains(DeliveryMode.ProcessEnv))
                 throw new InvalidOperationException($"Resource '{r.Id}' has a process profile but ProcessEnv is not allowed.");
@@ -59,6 +60,8 @@ public sealed class JsonResourceRegistry : IResourceRegistry
 
             if (r.ProcessProfile is { } profile)
             {
+                if (profile.Isolation is not (null or "restricted"))
+                    throw new InvalidOperationException("Unknown process isolation mode.");
                 TypedCredentials.ValidateProfile(r);
                 if (profile.Platforms.Count == 0)
                     throw new InvalidOperationException($"Resource '{r.Id}' process profile has no platform launch definitions.");

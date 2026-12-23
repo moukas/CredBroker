@@ -17,6 +17,9 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: src/backup-age/go.sum
+      - name: Verify the private SSH agent against a local test server
+        working-directory: src/backup-age
+        run: go test -timeout 45s ./sshbroker
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
@@ -35,9 +38,13 @@ jobs:
       - name: Build and test on Unix
         if: runner.os != 'Windows'
         run: ./scripts/build.sh --e2e
-      - name: Install browser test driver
+      - name: Install Windows test dependencies
         if: runner.os == 'Windows'
-        run: py -3 -m pip install playwright
+        run: py -3 -m pip install playwright paramiko==5.0.0
+      - name: Verify the shared agent with Windows OpenSSH, SCP and Git
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: py -3 tests/windows-agent.py --configuration Release
       - name: Reopen the Windows vault after restart
         if: runner.os == 'Windows'
         shell: pwsh

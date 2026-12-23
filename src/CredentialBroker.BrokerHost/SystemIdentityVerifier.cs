@@ -24,6 +24,8 @@ internal sealed class SystemIdentityVerifier : IIdentityVerifier
             ? $"{T("CredBroker • Změna registru chráněných profilů")} • {challenge.RequestId}"
             : $"CredBroker • {challenge.Environment} • {Clean(challenge.ResourceId)}\n" +
             $"{scope}, {challenge.TtlSeconds} s • {Clean(string.Join(", ", challenge.Operations))}\n" +
+            (challenge.Operations is ["teamcity.builds.latest" or "jira.issue.status" or "ssh.exec" or "ssh.agent"]
+                ? Clean(challenge.Workload ?? "") + "\n" : "") +
             $"{Clean(challenge.Client)} • {Clean(challenge.RequestId)}";
         try
         {

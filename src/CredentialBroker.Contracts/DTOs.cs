@@ -10,7 +10,7 @@ public sealed record AccessRequestInput(
     int RequestedTtlSeconds,
     DeliveryMode Delivery,
     string? Reason = null,
-    string? IdempotencyKey = null, bool Reusable = false);
+    string? IdempotencyKey = null, bool Reusable = false, BrokerEnvironment? Environment = null);
 
 public sealed record AccessRequestOutput(
     string RequestId,
@@ -22,6 +22,12 @@ public sealed record AccessRequestOutput(
     string RevocationGuarantee, string? ConsentId = null);
 
 public sealed record AccessStatusInput(string Id);
+
+public sealed record AgentEndpoint(string Socket, DateTimeOffset ExpiresAt);
+public sealed record SshExecuteInput(string GrantId);
+public sealed record SshExecuteOutput(int ExitCode, string Stdout, string Stderr);
+public sealed record ApiExecuteInput(string GrantId);
+public sealed record ApiReadResult(string Operation, long Id, string Status);
 
 public sealed record ProcessRunInput(
     string GrantId,
@@ -80,7 +86,7 @@ public sealed record ResourceView(
     string ServerId = "", string Endpoint = "", string ProfileId = "", string CredentialKind = "",
     string[]? Permissions = null, string? EnvironmentVariable = null, string Version = "", string? ScriptMode = null, int? MaxTtlSeconds = null, CredentialField[]? CredentialFields = null,
     string[]? Aliases = null, string? Purpose = null, bool CheckOnly = false,
-    string? CredentialStatus = null, DateTimeOffset? CredentialExpiresAt = null);
+    string? CredentialStatus = null, DateTimeOffset? CredentialExpiresAt = null, bool RequiresMigration = false);
 
 public sealed record BindConversationInput(string ClientId, string ConversationId);
 public sealed record AccessInventory(SessionRecord[] Sessions, GrantRecord[] Grants, ExecutionSummary[] Executions);

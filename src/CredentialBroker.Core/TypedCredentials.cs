@@ -26,7 +26,7 @@ public static class TypedCredentials
     {
         if (metadata?.Disabled == true)
             throw new BrokerException("credential_disabled", "Credential disabled.");
-        if (resource.ProcessProfile?.CredentialReference != null)
+        if (resource.Api != null || resource.Ssh != null || resource.ProcessProfile?.CredentialReference != null)
         {
             if (metadata == null) throw new BrokerException("secret_not_found", "Import the profile credential before requesting access.");
             if (metadata.Kind != Prefix + resource.CredentialKind) throw Mismatch();

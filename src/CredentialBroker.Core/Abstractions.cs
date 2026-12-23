@@ -13,6 +13,7 @@ public interface ISecretStore
 
 public interface IManagedSecretStore : ISecretStore
 {
+    Task<string> ResolvePendingRevocationAsync(string reference, string revision, CancellationToken ct);
     Task<SecretMetadata[]> ListMetadataAsync(CancellationToken ct);
     Task UpdateMetadataAsync(SecretMetadata metadata, CancellationToken ct);
 }
@@ -21,7 +22,7 @@ public sealed record ProcessSpec(
     string Executable,
     string? WorkingDirectory,
     IReadOnlyList<string> Arguments,
-    IReadOnlyDictionary<string, string> Environment);
+    IReadOnlyDictionary<string, string> Environment, string? Isolation = null);
 
 public sealed record ProcessResult(int ExitCode, string Stdout, string Stderr);
 

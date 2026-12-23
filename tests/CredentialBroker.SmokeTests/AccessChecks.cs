@@ -115,8 +115,8 @@ internal static class AccessChecks
         var policy = new DefaultPolicyEngine();
         foreach (var (env, ceiling) in new[] {
             (BrokerEnvironment.LocalTest, 28800), (BrokerEnvironment.Dev, 14400),
-            (BrokerEnvironment.Sandbox, 900), (BrokerEnvironment.Staging, 3600),
-            (BrokerEnvironment.Prod, 1800), (BrokerEnvironment.ProdAdmin, 1800) })
+            (BrokerEnvironment.Sandbox, 7200), (BrokerEnvironment.Staging, 1800),
+            (BrokerEnvironment.Prod, 900), (BrokerEnvironment.ProdAdmin, 300) })
         {
             var input = new AccessRequestInput("session", Id, ["process.run"], int.MaxValue, DeliveryMode.ProcessEnv);
             foreach (var mode in new[] { ApprovalMode.Auto, ApprovalMode.Manual, ApprovalMode.Identity })
@@ -153,8 +153,8 @@ internal static class AccessChecks
             var runtime = new BrokerRuntime(new SingleResourceRegistry(resource), new DefaultPolicyEngine(),
                 new MemorySecretStore(), new CaptureProcessRunner(), new MemoryAuditSink());
             // resources.list supplies the same ResourceView used by MCP resources_list and profiles_list.
-            var expected = env == BrokerEnvironment.ProdAdmin ? ApprovalMode.Identity :
-                env == BrokerEnvironment.Prod && mode == ApprovalMode.Auto ? ApprovalMode.Manual : mode;
+            var expected = env is BrokerEnvironment.ProdAdmin or BrokerEnvironment.Prod ? ApprovalMode.Identity :
+                env == BrokerEnvironment.Staging && mode == ApprovalMode.Auto ? ApprovalMode.Manual : mode;
             Check(runtime.ListResources(Principal).Single().ApprovalMode == expected, $"Incorrect listing for {env}/{mode}.");
         }
         var scripted = Demo with { ApprovalMode = ApprovalMode.Auto,

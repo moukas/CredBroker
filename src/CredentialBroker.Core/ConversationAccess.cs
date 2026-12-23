@@ -27,7 +27,7 @@ public sealed partial class BrokerRuntime
                      r.State == AccessRequestState.Pending).ToArray())
             _requests[request.Id] = request with { State = AccessRequestState.Cancelled, DecisionAt = UtcNow() };
         foreach (var grant in _grants.Values.Where(g => ids.Contains(g.ResourceId) && g.State == GrantState.Active).ToArray())
-            _grants[grant.Id] = grant with { State = GrantState.Revoked };
+            EndGrantLocked(grant, GrantState.Revoked);
         foreach (var holder in _executions.Values.Where(h => ids.Contains(h.View.ResourceId) &&
                      h.View.State is ExecutionState.Running or ExecutionState.Starting))
             holder.Cancellation.Cancel();
@@ -82,7 +82,7 @@ public sealed partial class BrokerRuntime
     private static string Digest(object value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, BrokerJson.Options)));
 
-    private static string VersionOf(ResourceDefinition resource) => Digest(new { policy = 4, resource });
+    private static string VersionOf(ResourceDefinition resource) => Digest(new { policy = 5, resource });
 
     private bool CurrentVersion(AccessRequestRecord request) =>
         _resources.Find(request.ResourceId) is { } current && Visible(current, request.PrincipalId) &&
@@ -91,7 +91,7 @@ public sealed partial class BrokerRuntime
     private ResourceDefinition CheckVersion(AccessRequestRecord request)
     {
         if (!CurrentVersion(request) || (_rotating != null &&
-            _resources.Find(request.ResourceId)?.ProcessProfile?.References().Contains(_rotating) == true))
+            _resources.Find(request.ResourceId)?.References().Contains(_rotating) == true))
             throw new BrokerException("profile_changed", "Request a new decision for the current profile.");
         return _resources.Find(request.ResourceId)!;
     }

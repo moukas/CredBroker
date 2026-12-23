@@ -92,6 +92,9 @@ public sealed partial class AdminSettings(string path, string auditPath)
             await File.WriteAllTextAsync(stage, document.Json, ct);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             var next = new JsonResourceRegistry(stage);
+            // Endpoint edits and newly linked credentials change where a secret is sent.
+            requireIdentity |= next.List().Any(r => r.Api != null || r.Ssh != null) ||
+                new JsonResourceRegistry(path).List().Any(r => r.Api != null || r.Ssh != null);
             var securityRevision = runtime.Security.Revision;
             await runtime.AuthorizeRegistryEditAsync(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Json))), ct, requireIdentity);
             await runtime.ReplaceRegistryAsync(next, () =>

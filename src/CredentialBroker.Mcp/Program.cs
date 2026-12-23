@@ -149,10 +149,15 @@ static async Task<object> HandleToolCallAsync(
                     ParseEnum<DeliveryMode>(RequiredString(args, "delivery"), "delivery"),
                     OptionalString(args, "reason"),
                     OptionalString(args, "idempotency_key"))
-                { Reusable = OptionalBool(args, "reusable") }),
+                { Reusable = OptionalBool(args, "reusable"), Environment = OptionalString(args, "environment") is { } env ? ParseEnum<BrokerEnvironment>(env, "environment") : null }),
 
         "access_status" =>
             await GetAccessStatusAsync(broker, RequiredString(args, "id")),
+
+        "ssh_execute" => await broker.CallAsync<JsonElement>("ssh.execute",
+            new SshExecuteInput(RequiredString(args, "grant_id"))),
+        "api_execute" => await broker.CallAsync<JsonElement>("api.execute",
+            new ApiExecuteInput(RequiredString(args, "grant_id"))),
 
         "process_run" =>
             await broker.CallAsync<ProcessRunOutput>("process.run",
@@ -260,7 +265,7 @@ static object FindProfile(List<ResourceView> profiles, JsonElement args)
         status = matches.Length switch { 0 => "not_found", 1 => "unique", _ => "ambiguous" },
         resource_id = matches.Length == 1 ? matches[0].Id : null,
         candidates = matches.Select(p => new { service = p.ServerId, name = p.DisplayName, p.Endpoint, p.Environment,
-            p.CredentialKind, p.Permissions, p.Purpose, p.Aliases, p.ApprovalMode, p.CheckOnly, p.CredentialStatus, p.CredentialExpiresAt, p.ProcessExecutionImplemented })
+            p.CredentialKind, p.Permissions, p.Purpose, p.Aliases, p.ApprovalMode, p.CheckOnly, p.RequiresMigration, p.CredentialStatus, p.CredentialExpiresAt, p.ProcessExecutionImplemented })
     };
 }
 

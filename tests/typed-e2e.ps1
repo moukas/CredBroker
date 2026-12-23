@@ -16,7 +16,7 @@ function New-TypedFixture {
             Assert-E2E ($LASTEXITCODE -eq 0) 'Could not generate an isolated OpenSSH fixture.'
             $ssh = [IO.File]::ReadAllText($keyFile)
             Assert-E2E ($ssh.StartsWith('-----BEGIN OPENSSH PRIVATE KEY-----')) 'Unexpected OpenSSH fixture.'
-            Write-Host 'Testing native OpenSSH Ed25519 delivery'
+            Write-Host 'Testing native OpenSSH Ed25519 storage and delivery denial'
         }
         return [ordered]@{
             Token = @{ token = $fakeSecret }
@@ -29,6 +29,7 @@ function New-TypedFixture {
             Pfx = @{ pfxBase64 = [Convert]::ToBase64String($pfx); password = $fakeSecret }
             Pem = @{ certificate = $cert.ExportCertificatePem(); privateKey = $rsa.ExportPkcs8PrivateKeyPem() }
             OAuthClient = @{ clientId = 'client-test'; clientSecret = $fakeSecret }
+            OAuthRefresh = @{ refreshToken = "refresh-$fakeSecret" }
             OAuthTokens = @{ accessToken = "access-$fakeSecret"; refreshToken = "refresh-$fakeSecret" }
             ServiceAccountJson = @{ json = "{`n  `"type`":`"service_account`", `"private_key`":`"$fakeSecret`"`n}" }
         }
@@ -82,11 +83,21 @@ function Import-TypedFixture {
 function Test-TypedFixture {
     foreach ($kind in $fixtures.Keys) {
         $profile = Invoke-E2EMcp $fresh 'profile_describe' @{ profile_id = "typed/$kind" }
-        Assert-E2E ($profile.credentialKind -ceq $kind -and $profile.credentialFields.Count -gt 0) "Invalid discovery for $kind"
+        Assert-E2E ($profile.credentialKind -ceq $kind) "Invalid discovery for $kind"
         if ($kind -in @('Pfx','Pem')) {
             Assert-E2E ([bool]$profile.credentialExpiresAt) "Missing certificate expiration for $kind"
         }
         Assert-E2ENoSecret ($profile | ConvertTo-Json -Depth 15) 'vault/typed/' 'MCP profile'
+        if ($kind -in @('Pfx','Pem','OAuthClient','OAuthRefresh','OAuthTokens','SshPrivateKey','ServiceAccountJson')) {
+            Assert-E2E ($profile.requiresMigration -and !$profile.processExecutionImplemented) "Missing warning for $kind"
+            Assert-E2EMcpDenied $fresh 'access_request' @{
+                session_id = $newSession.sessionId; resource_id = $profile.id; operations = @('process.run')
+                requested_ttl_seconds = 120; delivery = 'ProcessEnv'
+            } 'access_denied'
+            Write-Host "PASS protected $kind blocked after restart"
+            continue
+        }
+        Assert-E2E ($profile.credentialFields.Count -gt 0) "Missing delivery mapping for $kind"
         $grant = Invoke-E2EMcp $fresh 'access_request' @{
             session_id = $newSession.sessionId; resource_id = $profile.id; operations = @('process.run')
             requested_ttl_seconds = 120; delivery = 'ProcessEnv'

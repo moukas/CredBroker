@@ -64,6 +64,11 @@ try
     foreach (var pair in spec.Environment)
         start.Environment[pair.Key] = pair.Value;
 
+    if (spec.Isolation != null)
+    {
+        if (spec.Isolation != "restricted") return 126;
+        RestrictedLaunch.Apply(start);
+    }
     using var process = new Process { StartInfo = start };
     if (!process.Start())
         return 126;

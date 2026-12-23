@@ -6,7 +6,7 @@ public sealed class DefaultPolicyEngine : IPolicyEngine
 {
     public static ApprovalMode EffectiveMode(ResourceDefinition resource)
     {
-        if (resource.Environment == BrokerEnvironment.ProdAdmin || resource.ApprovalMode == ApprovalMode.Identity)
+        if (resource.Ssh != null || resource.Environment == BrokerEnvironment.ProdAdmin || resource.ApprovalMode == ApprovalMode.Identity)
             return ApprovalMode.Identity;
         if (resource.Environment == BrokerEnvironment.Prod || resource.ProcessProfile?.ScriptMode != null)
             return ApprovalMode.Manual;
@@ -15,6 +15,12 @@ public sealed class DefaultPolicyEngine : IPolicyEngine
 
     public PolicyDecision Evaluate(ResourceDefinition resource, AccessRequestInput request)
     {
+        if ((resource.Api != null || resource.Ssh != null) && (request.Environment == null || request.Operations.Count != 1))
+            return Deny("Connector requests require an explicit environment and one operation.");
+        if (request.Environment is { } expected && expected != resource.Environment)
+            return Deny("Requested environment differs from the registered profile.");
+        if (request.Delivery == DeliveryMode.ProcessEnv && !CredentialCatalog.AllowsProcess(resource.CredentialKind))
+            return Deny("Migration required. This credential type cannot be delivered to a process.");
         if (request.Operations.Count == 0)
             return Deny("At least one operation is required.");
 
@@ -33,11 +39,14 @@ public sealed class DefaultPolicyEngine : IPolicyEngine
         {
             BrokerEnvironment.LocalTest => (14400, 28800),
             BrokerEnvironment.Dev => (3600, 14400),
-            BrokerEnvironment.Staging => (1800, 3600),
-            BrokerEnvironment.Prod or BrokerEnvironment.ProdAdmin => (900, 1800),
+            BrokerEnvironment.Sandbox => (1800, 7200),
+            BrokerEnvironment.Staging => (1800, 1800),
+            BrokerEnvironment.Prod => (900, 900),
+            BrokerEnvironment.ProdAdmin => (300, 300),
             _ => (900, 900)
         };
 
+        if (resource.Ssh is { Command: null }) maxTtl = Math.Min(maxTtl, 300);
         maxTtl = Math.Min(maxTtl, resource.MaxTtlSeconds ?? maxTtl);
         var requested = request.RequestedTtlSeconds <= 0 ? defaultTtl : request.RequestedTtlSeconds;
         var ttl = Math.Clamp(requested, 1, maxTtl);
@@ -56,6 +65,7 @@ public sealed class DefaultPolicyEngine : IPolicyEngine
         {
             DeliveryMode.ProcessEnv => "Stops broker-managed process; cannot invalidate a copied static token by itself.",
             DeliveryMode.ApiConnector => "Blocks new broker calls; completed remote effects remain.",
+            DeliveryMode.SshBroker when resource.Ssh is { Command: null } => "Stops new signatures. Authenticated SSH sessions remain open.",
             DeliveryMode.SshBroker => "Closes broker session; detached remote work may remain.",
             DeliveryMode.TemporaryFile => "Removes broker file and blocks reuse; copies may remain.",
             _ => "Blocks broker-mediated reuse."
@@ -70,11 +80,14 @@ public sealed class DefaultPolicyEngine : IPolicyEngine
         {
             BrokerEnvironment.LocalTest => 8 * 3600,
             BrokerEnvironment.Dev => 4 * 3600,
-            BrokerEnvironment.Staging => 60 * 60,
-            BrokerEnvironment.Prod or BrokerEnvironment.ProdAdmin => 30 * 60,
+            BrokerEnvironment.Sandbox => 7200,
+            BrokerEnvironment.Staging => 1800,
+            BrokerEnvironment.Prod => 900,
+            BrokerEnvironment.ProdAdmin => 300,
             _ => 15 * 60
         };
 
+        if (resource.Ssh is { Command: null }) max = Math.Min(max, 300);
         max = Math.Min(max, resource.MaxTtlSeconds ?? max);
         var requested = requestedTtlSeconds <= 0 ? max : Math.Min(requestedTtlSeconds, max);
         var approved = approverTtlSeconds is > 0 ? Math.Min(approverTtlSeconds.Value, requested) : requested;

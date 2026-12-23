@@ -6,8 +6,35 @@ using CredentialBroker.Contracts;
 using CredentialBroker.Core;
 using CredentialBroker.SmokeTests;
 
+// Only used by the pinned external CLI adapter test. The value is synthetic.
+if (args is ["--external-fixture", "project/read"])
+{
+    Console.WriteLine("external-value");
+    return 0;
+}
+
+// tests/windows-agent.py passes only ephemeral fixture material through stdin.
+if (args is ["--windows-agent", var hostFingerprint, var portText] && OperatingSystem.IsWindows())
+{
+    var pem = System.Text.Json.JsonSerializer.Deserialize<string>(Console.ReadLine()!)!;
+    await AgentChecks.Exercise(pem, hostFingerprint, "demo", async socket =>
+    {
+        Console.WriteLine(socket);
+        if (await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90)) != "done")
+            throw new Exception("Windows clients did not finish");
+    }, int.Parse(portText), minimumSignatures: 9);
+    Console.WriteLine("PASS signature audit, revocation and expiry");
+    return 0;
+}
+
 var tests = new List<(string Name, Func<Task> Run)>
 {
+    ("Durable remote revocation, retries and profile binding", RemoteChecks.Revocation),
+    ("External KV read and destination binding", RemoteChecks.External),
+    ("Shared SSH agent transport, permission checks and teardown", AgentChecks.Run),
+    ("SSH authorization, failure and single-use policy", RemoteChecks.Ssh),
+    ("Restricted OS process isolation", IsolationChecks.Isolation),
+    ("API grants bind environment, consume once and protect OAuth material", ApiChecks.Run),
     ("Dev resource auto-grants", DevAutoGrant),
     ("UI language persists independently of credential metadata", () =>
     {
@@ -106,7 +133,7 @@ static BrokerRuntime CreateRuntime(
         secrets,
         runner,
         new MemoryAuditSink(),
-        time);
+        time, identityVerifier: new SecurityChecks.Verifier(() => true));
 }
 
 static async Task DevAutoGrant()
@@ -486,7 +513,8 @@ static async Task CredentialRotationInvalidates()
     };
     var secrets = new MemorySecretStore();
     var runtime = new BrokerRuntime(new SingleResourceRegistry(resource), new DefaultPolicyEngine(),
-        secrets, new CaptureProcessRunner(), new MemoryAuditSink(), new MutableTimeProvider());
+        secrets, new CaptureProcessRunner(), new MemoryAuditSink(), new MutableTimeProvider(),
+        security: new SecurityPreferences(Prod: ApprovalMode.Manual, AllowProdConversation: true));
     await runtime.PutSecretAsync(new SecretPutInput(reference, "synthetic-old", "demo"));
     var session = await runtime.OpenSessionAsync(principal, new OpenSessionInput("demo", ConversationId: "conversation"),
         verifiedConversationId: "conversation");
@@ -1111,7 +1139,7 @@ static async Task PersistentStateRecovery()
             new MemorySecretStore(),
             new CaptureProcessRunner(),
             new MemoryAuditSink(),
-            stateStore: new JsonBrokerStateStore(dir));
+            stateStore: new JsonBrokerStateStore(dir), identityVerifier: new SecurityChecks.Verifier(() => true));
 
         Assert(restarted.ListPendingRequests().Any(x => x.RequestId == pending.RequestId), "Pending approval was lost after restart.");
         var replay = await restarted.RequestAccessAsync(

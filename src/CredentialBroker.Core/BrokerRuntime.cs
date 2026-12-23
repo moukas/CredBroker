@@ -21,7 +21,7 @@ public sealed partial class BrokerRuntime
     private readonly Dictionary<string, SessionRecord> _sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AccessRequestRecord> _requests = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GrantRecord> _grants = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _consumedProcessGrants = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _consumedGrants = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ExecutionStateHolder> _executions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _idempotency = new(StringComparer.Ordinal);
 
@@ -35,8 +35,10 @@ public sealed partial class BrokerRuntime
         IAuditSink audit,
         TimeProvider? timeProvider = null,
         IBrokerStateStore? stateStore = null,
-        IIdentityVerifier? identityVerifier = null, SecurityPreferences? security = null)
+        IIdentityVerifier? identityVerifier = null, SecurityPreferences? security = null, HttpClient? apiClient = null, ExternalSources? externalSources = null)
     {
+        _externalSources = externalSources ?? new(new());
+        _apiClient = apiClient ?? DefaultApiClient;
         _security = security ?? new();
         if (!_security.Valid()) throw new InvalidDataException("Invalid security settings.");
         _identityVerifier = identityVerifier;
@@ -61,16 +63,16 @@ public sealed partial class BrokerRuntime
                 r.AllowedOperations,
                 r.AllowedDeliveries,
                 Mode(r),
-                r.ProcessProfile is { } profile && SupportsPlatform(profile), r.ServerId ?? r.Id.Split('/')[0], r.Endpoint ?? "",
+                r.ProcessProfile is { } profile && SupportsPlatform(profile) && CredentialCatalog.AllowsProcess(r.CredentialKind), r.ServerId ?? r.Id.Split('/')[0], r.Endpoint ?? "",
                 r.ProfileId ?? r.Id, r.CredentialKind, r.Permissions,
                 DeliveryFields(r)?.First().EnvironmentVariable ?? r.ProcessProfile?.StaticSecretBindings.Keys.FirstOrDefault() ??
                 r.ProcessProfile?.AllowedDynamicEnvironmentVariables.FirstOrDefault(), VersionOf(r), r.ProcessProfile?.ScriptMode, r.MaxTtlSeconds, DeliveryFields(r),
-                r.Aliases, r.Purpose, r.CheckOnly))
+                r.Aliases, r.Purpose, r.CheckOnly, RequiresMigration: r.ProcessProfile != null && !CredentialCatalog.AllowsProcess(r.CredentialKind)))
             .ToArray();
     }
 
     private static CredentialField[]? DeliveryFields(ResourceDefinition r) =>
-        r.ProcessProfile?.CredentialReference == null ? null :
+        r.ProcessProfile?.CredentialReference == null || !CredentialCatalog.AllowsProcess(r.CredentialKind) ? null :
             CredentialCatalog.DeliveryFields(r.CredentialKind, r.ProcessProfile.ScriptMode);
 
     public async Task<OpenSessionOutput> OpenSessionAsync(
@@ -161,10 +163,12 @@ public sealed partial class BrokerRuntime
         }
 
         DateTimeOffset? credentialExpiry = null;
-        if (resource.ProcessProfile != null)
+        if (resource.ProcessProfile != null || resource.Api != null || resource.Ssh != null)
         {
+            ApiProfiles.Validate(resource);
+            if (resource.Api?.ExternalSource != null) _externalSources.Require(resource);
             TypedCredentials.ValidateProfile(resource);
-            foreach (var reference in resource.ProcessProfile.References())
+            foreach (var reference in resource.References())
             {
                 var metadata = await _secrets.GetMetadataAsync(reference, cancellationToken);
                 TypedCredentials.CheckMetadata(resource, metadata);
@@ -228,6 +232,7 @@ public sealed partial class BrokerRuntime
             decision.RequiresApproval ? "pending" : "approved",
             new Dictionary<string, string?>
             {
+                ["environment"] = resource.Environment.ToString(),
                 ["delivery"] = input.Delivery.ToString(),
                 ["operations"] = string.Join(",", input.Operations),
                 ["ttlSeconds"] = decision.EffectiveTtlSeconds.ToString()
@@ -291,7 +296,7 @@ public sealed partial class BrokerRuntime
                         r.RequestedTtlSeconds,
                         r.CreatedAt, _sessions[r.SessionId].ConversationId, _sessions[r.SessionId].VerifiedConversation,
                         r.Reusable && (resource.Environment != BrokerEnvironment.Prod || Security.AllowProdConversation), resource.Endpoint, resource.ProfileId ?? resource.Id, r.ProfileVersion, resource.ProcessProfile?.ScriptMode,
-                        Workload(resource.ProcessProfile), resource.Permissions, r.SessionId,
+                        OperationSummary(resource), resource.Permissions, r.SessionId,
                         r.CredentialExpiry < _sessions[r.SessionId].ExpiresAt ? r.CredentialExpiry : _sessions[r.SessionId].ExpiresAt, resource.CredentialKind,
                         DeliveryFields(resource)?.Select(f => f.EnvironmentVariable).ToArray() ??
                         resource.ProcessProfile?.StaticSecretBindings.Keys.Concat(resource.ProcessProfile.AllowedDynamicEnvironmentVariables).ToArray(),
@@ -316,7 +321,7 @@ public sealed partial class BrokerRuntime
             if (Mode(resource) == ApprovalMode.Identity)
                 challenge = new(request.Id, resource.Id, request.PrincipalId, request.Operations.ToArray(),
                     pending.Ttl, input.Reusable, _sessions[request.SessionId].ConversationId, resource.Environment,
-                    Workload(resource.ProcessProfile));
+                    OperationSummary(resource));
         }
 
         // Do not block revocations or other clients while the user is verifying.
@@ -422,7 +427,7 @@ public sealed partial class BrokerRuntime
             if (!grant.Operations.Contains("process.run", StringComparer.OrdinalIgnoreCase))
                 throw new BrokerException("operation_not_granted", "Grant does not include process.run.");
 
-            if (grant.Delivery != DeliveryMode.ProcessEnv)
+            if (grant.Delivery != DeliveryMode.ProcessEnv || !CredentialCatalog.AllowsProcess(resource.CredentialKind))
                 throw new BrokerException("delivery_mismatch", "Grant is not for ProcessEnv.");
 
             if (resource.ProcessProfile is null)
@@ -446,7 +451,7 @@ public sealed partial class BrokerRuntime
 
             // A process grant authorizes exactly one execution attempt. Claim it while holding
             // the same lock used to create the execution so concurrent callers cannot both win.
-            if (!_consumedProcessGrants.Add(grant.Id))
+            if (!_consumedGrants.Add(grant.Id))
                 throw new BrokerException("grant_consumed", "This process grant has already been used.");
 
             _executions[executionId] = new ExecutionStateHolder(
@@ -547,11 +552,13 @@ public sealed partial class BrokerRuntime
         try
         {
             var previous = _secrets is IManagedSecretStore ? await _secrets.GetMetadataAsync(input.Reference, cancellationToken) : null;
+            if (previous?.Revocation is { Completed: false })
+                throw new BrokerException("revocation_pending", "Cancel the pending revocation before changing the credential.");
             if (input.ExpectedRevision != null && previous != null &&
                 (previous.Kind != kind || previous.OwnerProject != input.OwnerProject)) throw TypedCredentials.Mismatch();
             foreach (var resource in _resources.List().Where(r => Uses(r, input.Reference)))
             {
-                var expected = resource.ProcessProfile!.CredentialReference == null ? "imported"
+                var expected = resource.Api == null && resource.Ssh == null && resource.ProcessProfile?.CredentialReference == null ? "imported"
                     : TypedCredentials.Prefix + resource.CredentialKind;
                 if (kind != expected) throw TypedCredentials.Mismatch();
             }
@@ -591,7 +598,7 @@ public sealed partial class BrokerRuntime
             var revoked = _grants.Values.Where(g => g.Id == grant.Id || g.ParentConsentId == grant.Id)
                 .Select(g => g.Id).ToHashSet();
             foreach (var id in revoked)
-                _grants[id] = _grants[id] with { State = GrantState.Revoked };
+                EndGrantLocked(_grants[id], GrantState.Revoked);
             executionIds = _executions.Values
                 .Where(e => revoked.Contains(e.View.GrantId) && e.View.State is ExecutionState.Starting or ExecutionState.Running)
                 .Select(e => e.View.Id)
@@ -657,7 +664,7 @@ public sealed partial class BrokerRuntime
             grantCount = activeGrantIds.Count;
 
             foreach (var grantId in activeGrantIds)
-                _grants[grantId] = _grants[grantId] with { State = GrantState.Revoked };
+                EndGrantLocked(_grants[grantId], GrantState.Revoked);
 
             executionIds = _executions.Values
                 .Where(e => activeGrantIds.Contains(e.View.GrantId) && e.View.State is ExecutionState.Starting or ExecutionState.Running)
@@ -736,7 +743,7 @@ public sealed partial class BrokerRuntime
             {
                 if (grant.State == GrantState.Active && grant.ExpiresAt <= now)
                 {
-                    _grants[grant.Id] = grant with { State = GrantState.Expired };
+                    EndGrantLocked(grant, GrantState.Expired);
                     expired.Add((grant.PrincipalId, grant.Id));
                     stateChanged = true;
 
@@ -918,7 +925,7 @@ public sealed partial class BrokerRuntime
 
             var result = await _processRunner.RunAsync(
                 executionId,
-                new ProcessSpec(launch.Executable, launch.WorkingDirectory, args, env),
+                new ProcessSpec(launch.Executable, launch.WorkingDirectory, args, env, profile.Isolation),
                 linked.Token);
 
             var stdout = suppressOutput ? "" : SecretRedactor.Redact(result.Stdout, secretValues);
@@ -1056,7 +1063,7 @@ public sealed partial class BrokerRuntime
 
         if (grant.ExpiresAt <= UtcNow())
         {
-            _grants[grant.Id] = grant with { State = GrantState.Expired };
+            EndGrantLocked(grant, GrantState.Expired);
             PersistStateLocked();
             throw new BrokerException("grant_expired", "Grant has expired.");
         }
@@ -1083,7 +1090,7 @@ public sealed partial class BrokerRuntime
             var grant = _grants[id];
             if (grant.State == GrantState.Active && grant.ExpiresAt <= now)
             {
-                _grants[id] = grant with { State = GrantState.Expired };
+                EndGrantLocked(grant, GrantState.Expired);
                 foreach (var holder in _executions.Values.Where(h => h.View.GrantId == id &&
                              h.View.State is ExecutionState.Running or ExecutionState.Starting))
                     holder.Cancellation.Cancel();
@@ -1217,7 +1224,7 @@ public sealed partial class BrokerRuntime
             string.Join(",", input.Operations.OrderBy(x => x, StringComparer.Ordinal)),
             input.RequestedTtlSeconds,
             input.Delivery,
-            input.Reason ?? "", input.Reusable);
+            input.Reason ?? "", input.Reusable, input.Environment);
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }

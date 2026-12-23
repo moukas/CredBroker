@@ -15,7 +15,7 @@ internal static class SecurityChecks
         if (!condition) throw new InvalidOperationException(message);
     }
 
-    sealed class Verifier(Func<bool> result) : IIdentityVerifier
+    internal sealed class Verifier(Func<bool> result) : IIdentityVerifier
     {
         public readonly List<IdentityChallenge> Challenges = [];
         public Task<bool> VerifyAsync(IdentityChallenge challenge, CancellationToken ct)
@@ -86,8 +86,8 @@ internal static class SecurityChecks
         var verifier = new Verifier(() => true);
         var runtime = Create(verifier);
         var defaults = runtime.Security;
-        Check(defaults.Dev == ApprovalMode.Auto && defaults.Prod == ApprovalMode.Manual &&
-            defaults.ProdAdmin == ApprovalMode.Identity && defaults.AllowProdConversation, "Unexpected security defaults.");
+        Check(defaults.Dev == ApprovalMode.Auto && defaults.Prod == ApprovalMode.Identity &&
+            defaults.ProdAdmin == ApprovalMode.Identity && !defaults.AllowProdConversation, "Unexpected security defaults.");
 
         var session = await runtime.OpenSessionAsync(Principal, new("demo"), verifiedConversationId: "one");
         var request = await runtime.RequestAccessAsync(Principal,

@@ -112,6 +112,31 @@ internal static class WizardChecks
             Check(await store.GetMetadataAsync(rolledBack) == null, "Orphaned secret after failed commit.");
             Check(runtime.ListResources().Count == 2 && await File.ReadAllTextAsync(path) == json + " ",
                 "Failed commit overwrote a registry edit or exposed the profile.");
+
+            store.OnInsert = null;
+            var verifier = new SecurityChecks.Verifier(() => true);
+            var guarded = new BrokerRuntime(new JsonResourceRegistry(path), new DefaultPolicyEngine(),
+                store, new CaptureProcessRunner(), new MemoryAuditSink(), identityVerifier: verifier);
+            var created = await settings.CreateAsync(guarded, input with { DisplayName = "Build",
+                Connector = new("teamcity.builds.latest", "Build") }, default);
+            var api = new JsonResourceRegistry(path).List().Single(p => p.Api != null);
+            Check(created.Success && api.ProcessProfile == null && !api.CheckOnly &&
+                api.AllowedDeliveries is [DeliveryMode.ApiConnector], "Wizard created incorrect connector.");
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            await settings.CreateAsync(guarded, input with { DisplayName = "Remote", Endpoint = "ssh://example.invalid:22",
+                CredentialKind = "SshPrivateKey", Fields = new() { ["privateKey"] = rsa.ExportRSAPrivateKeyPem() },
+                ApprovalMode = ApprovalMode.Identity,
+                Ssh = new("demo", "SHA256:" + new string('A',43), "hostname") }, default);
+            var ssh = new JsonResourceRegistry(path).List().Single(p => p.Ssh != null);
+            Check(ssh.ProcessProfile == null && ssh.AllowedDeliveries is [DeliveryMode.SshBroker] &&
+                verifier.Challenges.Count == 2, "Wizard skipped SSH verification or created a process.");
+            var agent = input with { DisplayName = "Shared agent", Endpoint = "ssh://example.invalid:22",
+                CredentialKind = "SshPrivateKey", Fields = new() { ["privateKey"] = rsa.ExportRSAPrivateKeyPem() },
+                ApprovalMode = ApprovalMode.Identity, Ssh = new("demo", "SHA256:" + new string('A',43), null) };
+            await settings.CreateAsync(guarded, agent, default);
+            Check(new JsonResourceRegistry(path).List().Count(p => p.AllowedOperations is ["ssh.agent"] &&
+                p.Ssh is { Command: null }) == 1, "Missing shared agent profile.");
+            await Reject(() => settings.CreateAsync(guarded, agent with { Environment=BrokerEnvironment.ProdAdmin }, default));
         }
         finally
         {

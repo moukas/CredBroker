@@ -53,7 +53,7 @@ var runner = new BasicProcessRunner();
 var stateStore = new JsonBrokerStateStore(home);
 var security = new SecurityFile(home);
 var runtime = new BrokerRuntime(registry, policy, vault, runner, audit, stateStore: stateStore,
-    identityVerifier: new SystemIdentityVerifier(), security: security.Load());
+    identityVerifier: new SystemIdentityVerifier(), security: security.Load(), externalSources: ExternalSources.Load(home));
 using var queueSignal = OperatingSystem.IsWindows() &&
     Guid.TryParseExact(Environment.GetEnvironmentVariable("CB_QUEUE_SIGNAL"), "N", out var signalId) &&
     EventWaitHandle.TryOpenExisting($"CredBroker-{signalId:N}", out var signal) ? signal : null;
@@ -108,7 +108,7 @@ try
 {
     var listeners = new[] { publicServer.RunAsync(shutdown.Token), adminServer.RunAsync(shutdown.Token) };
     var services = new[] { ApprovalWebhook.RunAsync(runtime, shutdown.Token),
-        UnixNotifications.RunAsync(runtime, shutdown.Token), backups.Run(shutdown.Token), sweeper };
+        UnixNotifications.RunAsync(runtime, shutdown.Token), backups.Run(shutdown.Token), runtime.RunRevocationsAsync(shutdown.Token), sweeper };
     await Task.WhenAny(listeners);
     shutdown.Cancel();
     await Task.WhenAll(listeners.Concat(services));
@@ -116,3 +116,4 @@ try
 catch (OperationCanceledException)
 {
 }
+finally { await runtime.StopAgentsAsync(); }

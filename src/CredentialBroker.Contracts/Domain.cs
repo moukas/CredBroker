@@ -69,6 +69,8 @@ public sealed record ProcessLaunchDefinition
 public sealed record ProcessProfileDefinition
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Isolation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CredentialReference { get; init; }
     public IEnumerable<string> References() => CredentialReference is { } reference
         ? [reference] : StaticSecretBindings.Values;
@@ -83,8 +85,20 @@ public sealed record ProcessProfileDefinition
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 }
 
+public sealed record SshProfile(string CredentialReference, string User, string Fingerprint, string? Command);
+
+public sealed record ApiProfile(string CredentialReference, string Target, string? TokenEndpoint = null,
+    string? ClientId = null, string? Scope = null, string? RevocationEndpoint = null, string? ExternalSource = null);
+
 public sealed record ResourceDefinition
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ApiProfile? Api { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SshProfile? Ssh { get; init; }
+    public IEnumerable<string> References() => Api is { } api
+        ? api.ExternalSource == null ? [api.CredentialReference] : []
+        : Ssh != null ? [Ssh.CredentialReference] : ProcessProfile?.References() ?? [];
     public required string Id { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Aliases { get; init; }
@@ -163,6 +177,8 @@ public sealed record ExecutionRecordView(
     string Stdout,
     string Stderr);
 
+public sealed record RevocationJob(string ResourceId, string Version, int Attempts, DateTimeOffset Due, bool Completed = false);
+
 public sealed record SecretMetadata(
     string Reference,
     string OwnerProject,
@@ -175,7 +191,8 @@ public sealed record SecretMetadata(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VaultChange[]? History = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpirySource = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Revision = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImportOrigin = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImportOrigin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RevocationJob? Revocation = null);
 
 public sealed record AuditEvent(
     string Id,

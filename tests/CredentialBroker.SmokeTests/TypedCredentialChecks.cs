@@ -50,6 +50,7 @@ internal static class TypedCredentialChecks
                 ? rsa.ExportEncryptedPkcs8PrivateKeyPem(password, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10000))
                 : rsa.ExportPkcs8PrivateKeyPem() },
             "oauthclient" => new() { ["clientId"] = "synthetic-client-γ", ["clientSecret"] = "synthetic-client-secret-42" },
+            "oauthrefresh" => new() { ["refreshToken"] = "synthetic-refresh" },
             "oauthtokens" => new() { ["accessToken"] = "synthetic-access-δ", ["refreshToken"] = "synthetic-refresh-ε" },
             "serviceaccountjson" => new() { ["json"] = "{\"type\":\"service_account\",\"client_email\":\"test@example.invalid\"}" },
             _ => throw new InvalidOperationException("Unknown credential kind in test.")
@@ -100,6 +101,12 @@ internal static class TypedCredentialChecks
                 });
                 var runtime = Runtime(resource);
                 await runtime.PutCredentialAsync(new CredentialPutInput("demo/typed", kind, fields, "demo"));
+                if (kind is "OAuthRefresh" or "OAuthTokens" or "OAuthClient" or "SshPrivateKey" or "ServiceAccountJson" or "Pem" or "Pfx")
+                {
+                    Require(runtime.ListResources().Single().RequiresMigration, "Expected migration warning.");
+                    await ExpectError(() => Execute(runtime, resource, manual: false), "access_denied");
+                    continue;
+                }
                 var result = await Execute(runtime, resource, manual: false);
                 Require(result.State == ExecutionState.Completed && result.Stdout.Trim() == "verified",
                     $"Typed {kind} delivery failed (state {result.State}, exit {result.ExitCode}).");

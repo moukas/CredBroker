@@ -1,5 +1,7 @@
 # Credential Broker for LLM Agents — v0.3.0-rc.2
 
+**Upgrade notice** — Review [credential migration](docs/CREDENTIALS.md) before deployment. Process delivery is blocked for OAuth, SSH keys, PEM, PFX and service account JSON. See [read-only TeamCity and Jira connectors](docs/CONNECTORS.md), [SSH and process restrictions](docs/SSH-ISOLATION.md), [external sources](docs/EXTERNAL-SOURCES.md) and [approval defaults](docs/APPROVALS.md).
+
 **Windows:** Double-click [start.cmd](start.cmd) with the .NET 10 SDK and Go 1.25 or newer installed. It builds the solution, starts the broker and opens a desktop dashboard in WebView2. No local HTTP listener or system root certificate is required. Windows PowerShell 5.1 is sufficient. Keep the console open and use the notification area menu to pair clients or quit.
 
 **Dashboard language** — Select **English** below **Nastavení** in the sidebar. Select **Čeština** below **Settings** to switch back. On small screens, open the navigation menu first. Switching reloads the view, so finish any unsaved edits first. The dashboard, native credential dialogs and Windows tray use the same preference in `CB_HOME/ui-language.txt` (`cs` by default, or `en`). Profile names, credential values and MCP identifiers stay unchanged.
@@ -288,6 +290,10 @@ dotnet run --project tests/CredentialBroker.SmokeTests
 
 The tests cover dev auto-grant, prod approval, principal binding, paired-client/admin-token authentication and revocation, concurrent idempotency, secret-reference collision handling and one-shot grant use, real child-process secret injection/redaction, descendant cleanup on completion/revoke, vault encryption, local RPC, expiry and OS-specific process-profile resolution.
 
+## Shared SSH agent
+
+Use [the SSH agent guide](docs/SSH-ISOLATION.md) to create a dedicated `ssh.agent` profile for Git, SCP or interactive OpenSSH. Start it with the paired CLI using `agent <resource-id> <environment> <project>`. The CLI prints the SSH_AUTH_SOCK path after OS authorization. The maximum lease is five minutes.
+
 ## Security status
 
 This is still a **personal-development prototype**, not a production isolation boundary. Important remaining work includes:
@@ -296,9 +302,8 @@ This is still a **personal-development prototype**, not a production isolation b
 - Windows separate workload identity,
 - Linux cgroups and macOS sandbox isolation,
 - durable audit and full lease recovery (the local state snapshot preserves sessions/pending requests, while grants fail closed after restart),
-- provider-side issuance/revocation,
-- typed GHES/TeamCity/Artifactory connectors,
-- broker-managed SSH,
+- provider-side revocation beyond public OAuth refresh tokens,
+- typed GHES and Artifactory connectors and wider coverage of TeamCity and Jira,
 - authenticated paired remote runner,
 - strong user-presence verification for sensitive approvals,
 - remote append-only audit.

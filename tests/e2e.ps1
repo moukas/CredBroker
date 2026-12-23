@@ -79,7 +79,7 @@ function Start-E2EProcess([string]$Project, [string]$ClientToken = '', [string]$
     $children.Add($process)
     return $process
 }
-function Invoke-E2ECli([string[]]$Arguments) {
+function Invoke-E2ECli([string[]]$Arguments, [string]$PairedToken = '') {
     $start = New-E2EStartInfo 'CredentialBroker.Cli'
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
@@ -88,11 +88,17 @@ function Invoke-E2ECli([string[]]$Arguments) {
     $start.Environment['CB_HOME'] = $homeDir
     $start.Environment['CB_RUNTIME_DIR'] = $homeDir
     $start.Environment['CB_ADMIN_TOKEN'] = $adminToken
+    if ($PairedToken) {
+        $start.Environment.Remove('CB_ADMIN_TOKEN') | Out-Null
+        $start.Environment['CB_CLIENT_ID'] = 'e2e-agent'
+        $start.Environment['CB_CLIENT_TOKEN'] = $PairedToken
+    }
     $cli = [Diagnostics.Process]::Start($start)
     $outTask = $cli.StandardOutput.ReadToEndAsync()
     $errTask = $cli.StandardError.ReadToEndAsync()
     if (!$cli.WaitForExit(15000)) { $cli.Kill(); throw 'CLI timed out.' }
     if ($cli.ExitCode -ne 0) { throw "CLI failed: $($errTask.Result)" }
+    if ($PairedToken) { return $outTask.Result }
     return ($outTask.Result | ConvertFrom-Json)
 }
 function Invoke-E2EMcp($Process, [string]$Tool, $Arguments = @{}) {
@@ -150,6 +156,12 @@ try {
         $queueSignal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "CredBroker-$env:CB_PIPE_INSTANCE")
     }
     $null = New-Item -ItemType Directory -Path $homeDir
+    # Explicit opt-in for the manual production consent scenario in this disposable home.
+    @{
+        revision = 'e2e'; verifyOpen = $false; verifyEdits = $false; verifyPairing = $false
+        idleMinutes = 15; allowProdConversation = $true; localTest = 'Auto'; dev = 'Auto'
+        sandbox = 'Auto'; staging = 'Manual'; prod = 'Manual'; prodAdmin = 'Identity'
+    } | ConvertTo-Json | Set-Content (Join-Path $homeDir 'security.json') -Encoding utf8
     $launch = if ($IsWindows) {
         @{ windows = @{ executable = 'powershell.exe'; fixedArguments = @('-NoProfile','-NonInteractive','-Command','if ($env:DEMO_TOKEN) { Write-Output synthetic } else { exit 2 }') } }
     } elseif ($IsMacOS) {
@@ -399,6 +411,8 @@ PORT=1234" -Encoding utf8
     $fresh = Start-E2EProcess 'CredentialBroker.Mcp' $newBinding.clientToken
     $newSession = Invoke-E2EMcp $fresh 'session_open' @{ project = 'demo'; conversation_id = 'conversation-a' }
     Test-TypedFixture
+    $output = Invoke-E2ECli @('exec','typed/Token','LocalTest','demo') $newBinding.clientToken
+    Assert-E2E ($output.Trim() -eq 'verified') 'CLI exec failed'
     $requestArgs.session_id = $newSession.sessionId
     $newRequest = Invoke-E2EMcp $fresh 'access_request' $requestArgs
     Assert-E2E ($newRequest.state -eq 'Pending') 'Restart retained reusable consent.'

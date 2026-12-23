@@ -111,6 +111,7 @@ internal static partial class Dashboard
                     <div class="entry"><div class="line"><h3>{H(p.ServerId)} · {H(p.DisplayName)}</h3>{Env(p.Environment)}</div>
                     <p>{H(p.Purpose)} {H(p.Endpoint)}</p><p>{Approval(p.ApprovalMode)} · {H(string.Join(", ",p.Permissions ?? []))}</p>
                     <small>{H(string.Join(", ",p.Aliases ?? []))}</small>
+                    {(p.RequiresMigration ? "<strong>⚠ " + T("Nutná migrace – předání do procesu je blokováno.") + "</strong>" : "")}
                     {(p.CheckOnly ? $"<strong>{T("Pouze test předání")}</strong>" : "")}
                     <button class="editVault" data-profile="{H(JsonSerializer.Serialize(p, BrokerJson.Options))}">{T("Upravit přístup")}</button>
                     {(advanced ? $"<button class='editProfile' data-resource='{H(p.Id)}'>{T("Pokročilá nastavení")}</button>" : "")}</div>
@@ -143,7 +144,10 @@ internal static partial class Dashboard
                     body.Append($"<p>{edit.Timestamp.ToLocalTime():dd.MM.yyyy HH:mm:ss} · {T("Profil upraven")} · {H(edit.PrincipalId)}</p>");
                 body.Append("</details>");
             }
-            body.Append($"<div class='vaultActions'><button class='primary replaceSecret'>{(item.Missing ? T("Doplnit údaj") : T("Nahradit údaj"))}</button>");
+            if (item.Revocation is { } job)
+                body.Append(job.Completed ? $"<strong>{T("Odvolání potvrzeno poskytovatelem")}</strong>" :
+                    $"<strong>{T("Čeká na odvolání")} · {job.Attempts} · {Time(job.Due)}</strong>");
+            body.Append($"<div class='vaultActions'><button {(item.Revocation is { Completed: false } ? "disabled" : "")} class='primary replaceSecret'>{(item.Missing ? T("Doplnit údaj") : T("Nahradit údaj"))}</button>");
             if (!item.Missing)
             {
                 body.Append($"""
@@ -152,8 +156,10 @@ internal static partial class Dashboard
                     <input type="hidden" name="confirm" value="yes">
                     {(item.Disabled || state == "expired" ? "" : $"<button name='operation' value='check'>{T("Ověřit místně")}</button>")}
                     {(item.Provider != null && !item.Disabled && state != "expired" ? $"<button name='operation' value='verify' data-provider='{item.Provider}'>{T("Ověřit u")} {item.Provider}</button>" : "")}
-                    <button name="operation" value="{(item.Disabled ? "enable" : "disable")}">{(item.Disabled ? T("Aktivovat") : T("Deaktivovat"))}</button>
-                    <button class="danger" name="operation" value="delete">{T("Odstranit údaj")}</button>
+                    {(item.Revocation is { Completed: false } ? $"<button name='operation' value='remote-cancel'>{T("Zastavit pokusy")}</button>" :
+                        item.RevocationEndpoint != null && item.Revocation == null ? $"<button class='danger' name='operation' value='remote-revoke'>{T("Odvolat u poskytovatele")} · {H(item.RevocationEndpoint)}</button>" : "")}
+                    <button {(item.Revocation != null ? "disabled" : "")} name="operation" value="{(item.Disabled ? "enable" : "disable")}">{(item.Disabled ? T("Aktivovat") : T("Deaktivovat"))}</button>
+                    <button {(item.Revocation is { Completed: false } ? "disabled" : "")} class="danger" name="operation" value="delete">{T("Odstranit údaj")}</button>
                     </form>
                     """);
             }

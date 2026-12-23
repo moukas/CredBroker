@@ -45,22 +45,21 @@ Ve spodní části **Trezoru** rozbalte **Samostatný import do trezoru**. Zadej
 | UsernamePassword | CB_USERNAME, CB_PASSWORD | Pár pro jednu identitu |
 | ApiKey | API_KEY | Klíč API |
 | ConnectionString | CONNECTION_STRING | Původní řetězec v syntaxi poskytovatele |
-| SshPrivateKey | SSH_PRIVATE_KEY, SSH_PASSPHRASE* | OpenSSH nebo PEM, klíč jako text |
-| Pfx | PFX_BASE64, PFX_PASSWORD* | Binární soubor převede UI na Base64 |
-| Pem | CERTIFICATE_PEM, PRIVATE_KEY_PEM*, PRIVATE_KEY_PASSPHRASE* | Heslo vyžaduje privátní klíč |
-| OAuthClient | OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET | Výměnu za přístupový token provádí aplikace |
-| OAuthTokens | OAUTH_ACCESS_TOKEN, OAUTH_REFRESH_TOKEN | Obnovu provádí aplikace |
-| ServiceAccountJson | SERVICE_ACCOUNT_JSON | Neprázdný objekt JSON bez duplicitních klíčů |
+| OAuthClient, OAuthTokens, OAuthRefresh | žádné | [API konektory](CONNECTORS.md) |
+| SshPrivateKey | žádné | [Soukromý SSH agent](SSH-ISOLATION.md) |
+| Pfx, Pem, ServiceAccountJson | žádné | Pouze uložení do trezoru |
 
-Hvězdička značí nepovinnou proměnnou. Vynechaná hodnota se do procesu nepřidá. Limit je celkem 24 KiB v UTF-8 po převodu na text včetně Base64. Pro přesné zachování konců řádků použijte soubor v UTF-8 bez BOM. Textová pole prohlížeče mohou konce řádků normalizovat.
+**Migrace** — Po aktualizaci broker zablokuje procesní předání posledních tří skupin. Záznamy zůstanou v trezoru. U dotčených profilů vrátí MCP `requiresMigration: true`. Neobcházejte omezení překlasifikováním na Token. Před nasazením ověřte dostupnost náhradní cesty. U SSH zvolte pevný příkaz nebo sdíleného agenta. U certifikátů a účtů služeb zatím ponechte původní nástroj. Blokace vychází z deklarovaného typu. Broker neumí určit obsah libovolné neoznačené hodnoty.
+
+Limit je celkem 24 KiB v UTF-8 po převodu na text včetně Base64. Pro přesné zachování konců řádků použijte soubor v UTF-8 bez BOM. Textová pole prohlížeče mohou konce řádků normalizovat.
 
 Příklad výřezu z profilu pro správce registru. Ponechte své ověřené nastavení spouštěného programu v `processProfile.platforms`.
 
 ```json
 {
-  "credentialKind": "OAuthClient",
+  "credentialKind": "Token",
   "processProfile": {
-    "credentialReference": "demo/sandbox/oauth/client"
+    "credentialReference": "demo/sandbox/token"
   }
 }
 ```
@@ -77,7 +76,7 @@ Pro [schválené skripty PowerShellu](POWERSHELL.md) použijte kombinaci Token +
 
 ## Hranice ověření
 
-Import PFX kontroluje načtení s heslem. PEM ověřuje načtení certifikátu a případný pár s klíčem. U SSH se pro RSA a EC v PEM kontroluje import, u nativního OpenSSH pouze obálka a formát hlavičky. Důvěryhodnost certifikační autority, platnost přihlášení k serveru a oprávnění u poskytovatele musí ověřit cílová aplikace. Broker nevytváří soubory klíčů ani nespouští SSH agenta.
+Import PFX kontroluje načtení s heslem. PEM ověřuje načtení certifikátu a případný pár s klíčem. U SSH se pro RSA a EC v PEM kontroluje import, u nativního OpenSSH pouze obálka a formát hlavičky. Důvěryhodnost certifikační autority, platnost přihlášení k serveru a oprávnění u poskytovatele musí ověřit cílová aplikace. SSH klíč se použije pouze uvnitř soukromého pomocného programu brokeru.
 
 Proměnné prostředí může zdědit potomek procesu. Spouštějte pouze důvěryhodné příkazy. Filtr výstupu nahrazuje přesné hodnoty jednotlivých polí. Části řetězců, výřezy JSON, jednotlivé řádky klíčů a transformované hodnoty mohou zůstat viditelné. Skripty nesmějí vypisovat tajné údaje.
 

@@ -24,8 +24,8 @@ internal static partial class Dashboard
         _ => T("Ruční schválení")
     };
     static string Hidden(string csrf) => $"<input type='hidden' name='csrf' value='{H(csrf)}'>";
-    static string KindOptions() => string.Join("", CredentialCatalog.Kinds.Select(k =>
-        $"<option value='{H(k.Kind)}' data-fields='{H(JsonSerializer.Serialize(k.Fields.Select(f => f with { Label = T(f.Label) }), new JsonSerializerOptions(JsonSerializerDefaults.Web)))}'>{H(T(k.Label))}</option>"));
+    static string KindOptions(bool process = false) => string.Join("", CredentialCatalog.Kinds.Where(k => !process || CredentialCatalog.AllowsProcess(k.Kind)).Select(k =>
+        $"<option value='{H(k.Kind)}' data-process='{(CredentialCatalog.AllowsProcess(k.Kind) ? "yes" : "no")}' data-fields='{H(JsonSerializer.Serialize(k.Fields.Select(f => f with { Label = T(f.Label) }), new JsonSerializerOptions(JsonSerializerDefaults.Web)))}'>{H(T(k.Label))}</option>"));
 
     internal static bool Desktop { get; set; }
     static string CredentialFields()
@@ -178,6 +178,7 @@ internal static partial class Dashboard
             foreach (var p in group)
                 body.Append($"""
                     <div class="entry"><div class="line"><h3>{H(p.DisplayName)}</h3>{Env(p.Environment)}</div>
+                    {(p.RequiresMigration ? "<strong>⚠ " + T("Nutná migrace – předání do procesu je blokováno.") + "</strong>" : "")}
                     <p>{H(p.Endpoint)} · {H(p.CredentialKind)} · {Approval(p.ApprovalMode)}</p>
                     {(string.IsNullOrEmpty(p.Purpose) ? "" : $"<p>{H(p.Purpose)}</p>")}
                     {(p.Aliases is { Length: > 0 } ? $"<small>{T("Další názvy služby")} · {H(string.Join(", ", p.Aliases))}</small>" : "")}
@@ -267,7 +268,7 @@ internal static partial class Dashboard
             <dt>{T("Schválení")}</dt><dd>{Approval(r.ApprovalMode)}</dd>
             <dt>{T("Typ údaje")}</dt><dd>{H(r.CredentialKind)}</dd>
             <dt>{T("Proměnné prostředí")}</dt><dd>{H(string.Join(", ", r.EnvironmentVariables ?? []))}</dd>
-            <dt>{T("Spouštěný program")}</dt><dd>{H(r.Workload ?? T("Není k dispozici"))}</dd>
+            <dt>{(r.Delivery == DeliveryMode.ApiConnector ? T("Cíl API") : r.Delivery == DeliveryMode.SshBroker ? "SSH" : T("Spouštěný program"))}</dt><dd>{H(r.Workload ?? T("Není k dispozici"))}</dd>
             </dl>
             <div class="reason"><small>{T("Důvod uvedený agentem · neověřeno")}</small>{H(string.IsNullOrWhiteSpace(r.Reason) ? T("Bez uvedení důvodu") : r.Reason)}</div>
             <details><summary>{T("Technické údaje")}</summary><dl>

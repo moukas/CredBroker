@@ -244,6 +244,8 @@
       }
     }
     const operation = data.get("operation");
+    if (operation === "remote-revoke" && !confirm(t("Deaktivovat a odvolat obnovovací token u poskytovatele?", "Disable and revoke the refresh token at the provider?"))) return;
+    if (operation === "remote-cancel" && !confirm(t("Zastavit další pokusy? Údaj zůstane vypnutý.", "Stop retries? The credential will remain disabled."))) return;
     if (operation === "verify" && !confirm(t("Odeslat token přímo službě ", "Send the token directly to ") + button.dataset.provider + t(" pro ověření přihlášení?", " to verify sign-in?"))) return;
     if (path === "/manage/vault" && ["delete","disable"].includes(operation)) {
       const row = form.closest(".vaultRow");
@@ -499,21 +501,50 @@
       $("#chatExample").textContent = english ? "“Use " + label + " for " + service + " in " + env + ".”" : "„Použij přístup " + label + " pro " + service + " v prostředí " + env + ".“";
     }
     function policy() {
-      const env = field("environment").value, mode = field("approvalMode"), admin = env === "ProdAdmin";
+      const env = field("environment").value, mode = field("approvalMode"), admin = env === "ProdAdmin" || ["ssh.exec","ssh.agent"].includes(field("delivery").value);
+      field("delivery").querySelector('[value="ssh.agent"]').disabled = env === "ProdAdmin";
+      field("environment").querySelector('[value="ProdAdmin"]').disabled = field("delivery").value === "ssh.agent";
       for (const option of mode.options)
         option.disabled = admin ? option.value !== "Identity" : env === "Prod" && option.value === "Auto";
       if (admin) mode.value = "Identity";
       else if (env === "Prod" && mode.value === "Auto") mode.value = "Manual";
-      $("#policyNote").textContent = admin ? t("Každé použití vyžaduje nové ověření identity.", "Each use requires fresh identity verification.") :
+      $("#policyNote").textContent = field("delivery").value === "ssh.agent" ?
+        t("Ověření identity při spuštění agenta, poté více přihlášení po dobu platnosti.", "Verify identity on startup, then sign in multiple times until expiry.") :
+        admin ? t("Každé použití vyžaduje nové ověření identity.", "Each use requires fresh identity verification.") :
         mode.value === "Identity" ? t("Při schválení ověříte identitu v systémovém okně.", "Verify your identity in the system dialog when approving.") :
         mode.value === "Auto" ? t("Automaticky projde pouze jednorázový přístup.", "Only one-time access can be approved automatically.") :
         t("Každou novou žádost schválíte ve správě brokeru.", "Approve each new request in the dashboard.");
     }
     function delivery() {
+      const api = ["teamcity.builds.latest","jira.issue.status"].includes(field("delivery").value);
+      const ssh = ["ssh.exec","ssh.agent"].includes(field("delivery").value);
+      const shared = field("delivery").value === "ssh.agent";
+      $("#agentNote").hidden = !shared;
+      $("#sshFixed").hidden = field("sshCommand").disabled = shared;
+      $("#sshSettings").disabled = $("#sshSettings").hidden = !ssh;
+      policy();
+      $("#connector").disabled = $("#connector").hidden = !api;
+      $("#targetName").textContent = field("delivery").value === "jira.issue.status" ? t("Klíč úkolu", "Issue key") : t("ID konfigurace buildu", "Build configuration ID");
+      field("apiTarget").placeholder = field("delivery").value === "jira.issue.status" ? "OPS-17" : "Example_Build";
+      field("endpoint").required = api || ssh;
+      for (const option of field("kind").options)
+        option.disabled = ssh ? option.value !== "SshPrivateKey" : api ? !["Token","OAuthClient","OAuthRefresh","OAuthTokens"].includes(option.value) : option.dataset.process !== "yes";
+      if (field("kind").selectedOptions[0]?.disabled) {
+        field("kind").value = ssh ? "SshPrivateKey" : "Token";
+        field("kind").dispatchEvent(new Event("change"));
+      }
+      mapping();
       $("#program").disabled = $("#program").hidden = field("delivery").value !== "custom";
       $("#checkNote").hidden = field("delivery").value !== "check";
     }
     function mapping() {
+      const kind = field("kind").value;
+      $("#oauthSettings").hidden = $("#oauthSettings").disabled = kind === "Token";
+      $("#refreshSettings").hidden = $("#refreshSettings").disabled = kind === "OAuthClient";
+      if (!$("#connector").disabled || !$("#sshSettings").disabled) {
+        $("#variables").textContent = t("Údaj použije pouze broker.", "Only the broker uses the credential.");
+        return;
+      }
       const spec = JSON.parse(field("kind").selectedOptions[0].dataset.fields);
       $("#variables").textContent = t("Proměnné procesu · ", "Process variables · ") + spec.map(f => f.environmentVariable).join(", ");
     }
@@ -555,6 +586,10 @@
     const list = name => [...new Set(field(name).value.split(",").map(s => s.trim()).filter(Boolean))];
     function mapping() {
       const option = field("credentialKind").selectedOptions[0];
+      if (option?.dataset.process === "no") {
+        $("#fieldMapping").textContent = t("Nutná migrace – předání do procesu je blokováno.", "Migration required – delivery to a process is blocked.");
+        return;
+      }
       const fields = option ? JSON.parse(option.dataset.fields) : [];
       $("#fieldMapping").replaceChildren(...fields.map(f => {
         const item = document.createElement("li");
@@ -597,7 +632,7 @@
     }
     function constrainApproval() {
       const mode = field("approvalMode"), env = field("environment").value;
-      const admin = env === "ProdAdmin";
+      const admin = env === "ProdAdmin" || !!currentProfile?.ssh;
       const auto = !admin && env !== "Prod" && !currentProfile?.processProfile?.scriptMode;
       for (const option of mode.options)
         option.disabled = (admin && option.value !== "Identity") || (!auto && option.value === "Auto");

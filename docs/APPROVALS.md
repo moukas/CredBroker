@@ -6,12 +6,13 @@ Pravidlo vybírejte pro každý profil zvlášť. Stejný server může mít sam
 | --- | --- | --- |
 | LocalTest | Auto, Manual, Identity | 8 hodin |
 | Dev | Auto, Manual, Identity | 4 hodiny |
-| Staging | Auto, Manual, Identity | 60 minut |
-| Sandbox | Auto, Manual, Identity | 15 minut |
-| Prod | Manual, Identity | 30 minut |
-| ProdAdmin | Identity pro každé použití | 30 minut |
+| Staging | Auto, Manual, Identity | 30 minut |
+| Sandbox | Auto, Manual, Identity | 2 hodiny |
+| Prod | Manual, Identity | 15 minut |
+| ProdAdmin | Identity pro každé použití | 5 minut |
 
-- Výchozí režim je `Manual`. **Před aktualizací zkontrolujte starší profily Staging a Sandbox s `approvalMode: "Auto"`**. Jednorázová žádost teď může projít automaticky. V produkci broker vynutí alespoň ruční schválení i při chybně zadaném Auto.
+- Nové instalace mají minimum Manual pro Staging a Identity pro Prod i ProdAdmin. Souhlas pro celou konverzaci je v Prod standardně vypnutý. Uložené volby v `security.json` zůstávají platné. Po aktualizaci je zkontrolujte, zejména pokud jste dříve povolili produkční přístup pro celou konverzaci.
+- Sandbox má vyšší horní mez než dříve. Pro zachování původní meze nastavte profilu `maxTtlSeconds` na 900.
 - Registrovaný skript s `scriptMode` i udělení opakovaného přístupu pro ověřenou konverzaci vyžadují alespoň ruční schválení. U ProdAdmin nelze opakovaný přístup udělit. Při změně pravidel mohou stará povolení vyžadovat novou žádost.
 - `Identity` znamená ruční potvrzení se systémovým ověřením uživatele. PIN se zadává pouze do systémového dialogu. Kontrolujte profil, operace a dobu přístupu. Zrušení, nedostupnost ověření nebo překročení 90 sekund přístup neudělí. Žádost můžete znovu posoudit, pokud stále platí.
 - Správa běží na lokálním HTTP rozhraní. Režim Manual spoléhá na důvěryhodné lokální prostředí. Systémové ověření chrání konkrétní schválení. Nechrání soubory ani procesy před kompromitovaným uživatelským účtem.

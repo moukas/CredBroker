@@ -7,7 +7,7 @@ namespace CredentialBroker.Core;
 public sealed partial class BrokerRuntime
 {
     private static bool Uses(ResourceDefinition profile, string reference) =>
-        profile.ProcessProfile?.References().Contains(reference, StringComparer.Ordinal) == true;
+        profile.References().Contains(reference, StringComparer.Ordinal) == true;
 
     private static string VaultRevision(SecretMetadata? metadata, IEnumerable<ResourceView> profiles) =>
         Digest(new { metadata, profiles = profiles.Select(p => new { p.Id, p.Version }).OrderBy(p => p.Id, StringComparer.Ordinal) });
@@ -20,7 +20,7 @@ public sealed partial class BrokerRuntime
         {
             return ListResources(principal).Select(p =>
             {
-                var refs = _resources.Find(p.Id)?.ProcessProfile?.References().ToArray() ?? [];
+                var refs = _resources.Find(p.Id)?.References().ToArray() ?? [];
                 if (refs.Length == 0) return p;
                 var records = refs.Select(r => metadata.GetValueOrDefault(r)).ToArray();
                 var expiry = records.Min(m => m?.ExpiresAt);
@@ -38,18 +38,19 @@ public sealed partial class BrokerRuntime
         lock (_gate)
         {
             var views = ListResources().ToDictionary(p => p.Id);
-            var links = _resources.List().SelectMany(p => (p.ProcessProfile?.References() ?? [])
+            var links = _resources.List().SelectMany(p => p.References()
                 .Distinct().Select(reference => (reference, profile: views[p.Id]))).ToLookup(x => x.reference, x => x.profile);
             return stored.Keys.Union(links.Select(g => g.Key)).Where(r => !r.StartsWith("local/", StringComparison.OrdinalIgnoreCase))
                 .Select(reference =>
                 {
                     var m = stored.GetValueOrDefault(reference);
                     var profiles = links[reference].ToArray();
-                    var kind = m == null ? profiles.FirstOrDefault(p => p.CredentialFields != null)?.CredentialKind ?? "imported"
+                    var kind = m == null ? profiles.FirstOrDefault(p => p.CredentialFields != null || p.RequiresMigration || p.AllowedDeliveries.Contains(DeliveryMode.SshBroker) || p.AllowedDeliveries.Contains(DeliveryMode.ApiConnector))?.CredentialKind ?? "imported"
                         : m.Kind.StartsWith(TypedCredentials.Prefix, StringComparison.Ordinal) ? m.Kind[TypedCredentials.Prefix.Length..] : m.Kind;
                     return new VaultItem(reference, VaultRevision(m, profiles), m?.OwnerProject ?? "local", kind,
                         m?.CreatedAt ?? default, m?.ExpiresAt, m?.ExpirySource, m?.Disabled ?? false,
-                        profiles, m?.History ?? [], m == null, m?.ImportOrigin);
+                        profiles, m?.History ?? [], m == null, m?.ImportOrigin,
+                        profiles.Length == 1 ? _resources.Find(profiles[0].Id)?.Api?.RevocationEndpoint : null, m?.Revocation);
                 }).ToArray();
         }
     }
@@ -97,7 +98,7 @@ public sealed partial class BrokerRuntime
 
     public async Task<SimpleStatusOutput> ManageVaultAsync(VaultAction input, CancellationToken ct)
     {
-        if (_secrets is not IManagedSecretStore store || input.Action is not ("check" or "verify" or "disable" or "enable" or "delete")
+        if (_secrets is not IManagedSecretStore store || input.Action is not ("check" or "verify" or "disable" or "enable" or "delete" or "remote-revoke" or "remote-cancel")
             || string.IsNullOrEmpty(input.Revision) || input.Reference.StartsWith("local/", StringComparison.OrdinalIgnoreCase))
             throw new BrokerException("invalid_action", "Unknown vault operation.");
         await _editing.WaitAsync(ct);
@@ -106,6 +107,10 @@ public sealed partial class BrokerRuntime
             var current = await store.GetMetadataAsync(input.Reference, ct);
             if (current == null || current.Kind == "generated")
                 throw new BrokerException("secret_not_found", "Missing credential.");
+            if (input.Action is "remote-revoke" or "remote-cancel")
+                return await QueueRevocationAsync(store, current, input, ct);
+            if (current.Revocation is { Completed: false } || current.Revocation != null && input.Action == "enable")
+                throw new BrokerException("revocation_pending", "Check remote revocation status.");
             await AuthorizeVaultAsync(input.Reference, input.Revision, current, input.Action, ct);
             if (input.Action is "check" or "verify")
             {

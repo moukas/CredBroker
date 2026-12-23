@@ -78,6 +78,12 @@ public sealed class RpcDispatcher
             "access.status" => Task.FromResult<object?>(_runtime.GetAccessStatus(
                 request.PrincipalId,
                 Deserialize<AccessStatusInput>(request.Payload))),
+            "ssh.agent" => Box(_runtime.StartAgentAsync(request.PrincipalId,
+                Deserialize<SshExecuteInput>(request.Payload), cancellationToken)),
+            "ssh.execute" => Box(_runtime.ExecuteSshAsync(request.PrincipalId,
+                Deserialize<SshExecuteInput>(request.Payload), cancellationToken)),
+            "api.execute" => Box(_runtime.ExecuteApiAsync(request.PrincipalId,
+                Deserialize<ApiExecuteInput>(request.Payload), cancellationToken)),
             "process.run" => Box(_runtime.RunProcessAsync(
                 request.PrincipalId,
                 Deserialize<ProcessRunInput>(request.Payload),

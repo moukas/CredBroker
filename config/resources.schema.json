@@ -26,6 +26,7 @@
       "required": ["platforms"],
       "properties": {
         "credentialReference": { "type": ["string", "null"], "minLength": 1 },
+        "isolation": { "enum": ["restricted", null] },
         "scriptMode": { "enum": ["Token", "Credential", null] },
         "platforms": {
           "type": "object",
@@ -56,6 +57,29 @@
       "additionalProperties": false,
       "required": ["id", "displayName", "environment", "allowedOperations", "allowedDeliveries", "approvalMode"],
       "properties": {
+        "ssh": {
+          "type": "object", "additionalProperties": false,
+          "required": ["credentialReference", "user", "fingerprint"],
+          "properties": {
+            "credentialReference": { "type": "string", "minLength": 1 },
+            "user": { "type": "string" },
+            "fingerprint": { "type": "string", "pattern": "^SHA256:[a-zA-Z0-9+/]{43}$" },
+            "command": { "type": ["string", "null"], "minLength": 1, "maxLength": 512 }
+          }
+        },
+        "api": {
+          "type": "object", "additionalProperties": false,
+          "required": ["credentialReference", "target"],
+          "properties": {
+            "credentialReference": { "type": "string", "minLength": 1 },
+            "target": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+            "tokenEndpoint": { "type": ["string","null"], "pattern": "^https://" },
+            "clientId": { "type": ["string","null"] },
+            "scope": { "type": ["string","null"], "maxLength": 512 },
+            "externalSource": { "type": ["string","null"] },
+            "revocationEndpoint": { "type": ["string","null"], "pattern": "^https://" }
+          }
+        },
         "id": { "type": "string", "minLength": 1 },
         "displayName": { "type": "string", "minLength": 1 },
         "aliases": { "type": ["array", "null"], "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },

@@ -16,3 +16,4 @@ masterkey.wrap
 .codex/config.toml
 passphrase.salt
 .codex-attachments/
+__pycache__/

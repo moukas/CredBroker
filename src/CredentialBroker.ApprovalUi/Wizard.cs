@@ -50,13 +50,38 @@ internal static partial class Dashboard
               <label>{T("Schválení")}<select name="approvalMode"><option value="Manual">{T("Ručně")}</option>
                 <option value="Identity">{T("S ověřením identity")}</option><option value="Auto">{T("Automaticky")}</option></select></label>
               <small id="policyNote"></small>
-              <label>{T("Předání do procesu")}<select name="delivery" required>
+              <label>{T("Způsob použití")}<select name="delivery" required>
                 <option value="">{T("Vyberte způsob použití")}</option>
+                <option value="teamcity.builds.latest">{T("TeamCity · poslední dokončený build")}</option>
+                <option value="jira.issue.status">{T("Jira · stav úkolu")}</option>
+                <option value="ssh.agent">{B("SSH · sdílený agent pro Git, SCP a terminál", "SSH · shared agent for Git, SCP and terminal")}</option>
+                <option value="ssh.exec">{B("SSH · pevný příkaz", "SSH · fixed command")}</option>
                 <option value="custom">{T("Spustit konkrétní program")}</option>
                 <option value="check">{T("Pouze otestovat předání")}</option>
               </select></label>
+              <fieldset id="sshSettings" class="stack" hidden disabled>
+                <label>{B("Uživatel SSH", "SSH user")}<input name="sshUser" required maxlength="80"></label>
+                <label>{B("Ověřený otisk serveru", "Verified host fingerprint")}<input name="fingerprint" required placeholder="SHA256:…" maxlength="50"></label>
+                <small id="agentNote" hidden>{B("Po ověření mohou místní procesy stejného účtu až 5 minut otevírat relace pro tohoto uživatele a klíč serveru. Platí oprávnění vzdáleného účtu včetně shellu. Odvolání nezavře navázané relace.", "After verification, local processes under your account can open sessions for this user and host key for up to 5 minutes. Remote account permissions include shell access. Revocation leaves existing sessions open.")}</small>
+                <label id="sshFixed">{B("Pevný vzdálený příkaz", "Fixed remote command")}<input name="sshCommand" required maxlength="512" placeholder="hostname"></label>
+                <small>{B("Ověřte otisk nezávislou cestou. Příkaz je veřejný, nesmí obsahovat tajné údaje.", "Verify the fingerprint independently. Keep secrets out of the public command.")}</small>
+              </fieldset>
+              <fieldset id="connector" class="stack" hidden disabled>
+                <label><span id="targetName"></span><input name="apiTarget" maxlength="128" required></label>
+                <small>{T("Pouze čtení. Broker vrací ID a stav. Cílová služba musí podporovat HTTPS a Bearer.")}</small>
+                <fieldset id="oauthSettings" class="stack" hidden disabled>
+                  <label>{T("Adresa pro vydání tokenu")}<input type="url" required name="tokenEndpoint" placeholder="https://login.example.org/token"></label>
+                  <label>{T("Požadované rozsahy OAuth")}<input name="oauthScope" maxlength="512"></label>
+                  <fieldset id="refreshSettings" class="stack" hidden disabled>
+                    <label>{T("ID veřejného klienta")}<input name="publicClient" maxlength="200" required></label>
+                    <label>{T("Adresa pro odvolání tokenu (volitelná)")}<input type="url" name="revocationEndpoint" placeholder="https://login.example.org/revoke"></label>
+                  </fieldset>
+                </fieldset>
+              </fieldset>
               <fieldset id="program" class="stack" hidden disabled>
                 <label>{T("Cesta k programu")}<input name="executable" required maxlength="1024" placeholder="{(OperatingSystem.IsWindows() ? @"C:\Tools\report.exe" : "/usr/local/bin/report")}"></label>
+                <label><input type="checkbox" name="restricted" value="yes">{B("Omezit proces podle možností systému", "Restrict the process using OS controls")}</label>
+                <small>{B("Windows omezí zápis. Linux a macOS navíc omezí síť a přístup k souborům.", "Windows limits writes. Linux and macOS also restrict networking and file access.")}</small>
                 <label>{T("Argumenty po řádcích")}<textarea rows="2" name="arguments" placeholder="--read-only"></textarea></label>
                 <small>{T("Pouze důvěryhodné programy. Argumenty nesmí obsahovat tajné hodnoty.")}
                 {(editing ? "" : T("Nový program vyžaduje ověření identity."))}</small>

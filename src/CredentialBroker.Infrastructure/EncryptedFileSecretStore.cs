@@ -97,7 +97,13 @@ public sealed partial class EncryptedFileSecretStore : IManagedSecretStore
         finally { _gate.Release(); }
     }
 
-    public async Task<string> ResolveAsync(string reference, CancellationToken cancellationToken = default)
+    public Task<string> ResolveAsync(string reference, CancellationToken cancellationToken = default) =>
+        ReadAsync(reference, null, cancellationToken);
+
+    public Task<string> ResolvePendingRevocationAsync(string reference, string revision, CancellationToken ct) =>
+        ReadAsync(reference, revision ?? throw new ArgumentNullException(nameof(revision)), ct);
+
+    private async Task<string> ReadAsync(string reference, string? revision, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
@@ -106,10 +112,13 @@ public sealed partial class EncryptedFileSecretStore : IManagedSecretStore
             if (!records.TryGetValue(reference, out var record))
                 throw new BrokerException("secret_not_found", $"Secret '{reference}' does not exist.");
 
-            if (record.Metadata.ExpiresAt is { } expires && expires <= DateTimeOffset.UtcNow)
+            if (revision == null && record.Metadata.ExpiresAt is { } expires && expires <= DateTimeOffset.UtcNow)
                 throw new BrokerException("secret_expired", $"Secret '{reference}' has expired in the broker.");
 
-            if (record.Metadata.Disabled) throw new BrokerException("credential_disabled", "Credential disabled.");
+            if (revision != null && (record.Metadata.Revision != revision ||
+                record.Metadata is not { Disabled: true, Revocation.Completed: false }))
+                throw new BrokerException("stale_vault", "Revocation changed.");
+            if (revision == null && record.Metadata.Disabled) throw new BrokerException("credential_disabled", "Credential disabled.");
             var plaintext = Unprotect(record, await GetMasterKeyAsync(cancellationToken));
             try
             {

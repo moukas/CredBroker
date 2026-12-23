@@ -3,10 +3,10 @@ namespace CredentialBroker.Contracts;
 public sealed record SecurityPreferences(
     string Revision = "initial",
     bool VerifyOpen = false, bool VerifyEdits = false, bool VerifyPairing = false,
-    int IdleMinutes = 15, bool AllowProdConversation = true,
+    int IdleMinutes = 15, bool AllowProdConversation = false,
     ApprovalMode LocalTest = ApprovalMode.Auto, ApprovalMode Dev = ApprovalMode.Auto,
-    ApprovalMode Sandbox = ApprovalMode.Auto, ApprovalMode Staging = ApprovalMode.Auto,
-    ApprovalMode Prod = ApprovalMode.Manual, ApprovalMode ProdAdmin = ApprovalMode.Identity)
+    ApprovalMode Sandbox = ApprovalMode.Auto, ApprovalMode Staging = ApprovalMode.Manual,
+    ApprovalMode Prod = ApprovalMode.Identity, ApprovalMode ProdAdmin = ApprovalMode.Identity)
 {
     public ApprovalMode Minimum(BrokerEnvironment environment) => environment switch
     {

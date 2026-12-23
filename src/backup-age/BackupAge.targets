@@ -13,8 +13,12 @@
     <GoCommand Condition="'$(GoCommand)' == ''">go</GoCommand>
     <BuildAge Condition="'$(BackupAgeBinary)' == ''">true</BuildAge>
     <BackupAgeBinary Condition="'$(BuildAge)' == 'true'">$(MSBuildProjectDirectory)/obj/age/$(AgeRID)/$(AgeName)</BackupAgeBinary>
+    <SshName>cb-ssh</SshName>
+    <SshName Condition="'$(AgeOS)'=='windows'">cb-ssh.exe</SshName>
+    <SshBinary>$(MSBuildProjectDirectory)/obj/age/$(AgeRID)/$(SshName)</SshBinary>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="$(SshBinary)" Link="$(SshName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(MSBuildThisFileDirectory)NOTICE.txt" Link="cb-age-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(BackupAgeBinary)" Link="$(AgeName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
@@ -22,5 +26,10 @@
           Inputs="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)main.go;$(MSBuildThisFileDirectory)go.mod;$(MSBuildThisFileDirectory)go.sum" Outputs="$(BackupAgeBinary)">
     <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" EnvironmentVariables="CGO_ENABLED=0;GOOS=$(AgeOS);GOARCH=$(AgeArch);GOWORK=off"
           Command="&quot;$(GoCommand)&quot; build -mod=readonly -trimpath -o &quot;$(BackupAgeBinary)&quot; ." />
+  </Target>
+  <Target Name="BuildSshHelper" BeforeTargets="PrepareForBuild"
+          Inputs="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)sshbroker/main.go;$(MSBuildThisFileDirectory)sshbroker/shared.go;$(MSBuildThisFileDirectory)go.mod;$(MSBuildThisFileDirectory)go.sum" Outputs="$(SshBinary)">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" EnvironmentVariables="CGO_ENABLED=0;GOOS=$(AgeOS);GOARCH=$(AgeArch);GOWORK=off"
+          Command="&quot;$(GoCommand)&quot; build -mod=readonly -trimpath -o &quot;$(SshBinary)&quot; ./sshbroker" />
   </Target>
 </Project>
